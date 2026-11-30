@@ -30,56 +30,79 @@ function buildQueryString(params = {}) {
   return query ? `?${query}` : '';
 }
 
-async function request(path, { params, timeoutMs = 10000 } = {}) {
+async function request(path, { params, timeoutMs = 10000, signal } = {}) {
+  // `signal` lets callers cancel a request that is no longer needed (e.g. a stale search).
+  if (signal?.aborted) throw new ApiError('Request cancelled.', { code: 'CANCELLED' });
+
   const controller = new AbortController();
+  let cancelled = false;
+  const onAbort = () => {
+    cancelled = true;
+    controller.abort();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  let response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}${buildQueryString(params)}`, {
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-  } catch (error) {
-    if (error.name === 'AbortError') {
-      throw new ApiError('The request took too long. Please try again.', { code: 'TIMEOUT', retryable: true });
+    let response;
+    try {
+      response = await fetch(`${API_BASE_URL}${path}${buildQueryString(params)}`, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (cancelled) throw new ApiError('Request cancelled.', { code: 'CANCELLED' });
+      if (error.name === 'AbortError') {
+        throw new ApiError('The request took too long. Please try again.', { code: 'TIMEOUT', retryable: true });
+      }
+      throw new ApiError(`Could not reach the server at ${API_BASE_URL}.`, { code: 'NETWORK_ERROR', retryable: true });
+    } finally {
+      clearTimeout(timer);
     }
-    throw new ApiError(`Could not reach the server at ${API_BASE_URL}.`, { code: 'NETWORK_ERROR', retryable: true });
+
+    let body = null;
+    try {
+      body = await response.json();
+    } catch {
+      // Non-JSON body; handled below.
+    }
+    if (cancelled) throw new ApiError('Request cancelled.', { code: 'CANCELLED' });
+
+    if (!response.ok) {
+      throw new ApiError(body?.error?.message || `Request failed (${response.status}).`, {
+        status: response.status,
+        code: body?.error?.code || 'HTTP_ERROR',
+        retryable: response.status >= 500,
+      });
+    }
+
+    if (body === null) {
+      throw new ApiError('The server sent an unreadable response.', { status: response.status, code: 'INVALID_RESPONSE', retryable: true });
+    }
+
+    return body;
   } finally {
-    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
   }
-
-  let body = null;
-  try {
-    body = await response.json();
-  } catch {
-    // Non-JSON body; handled below.
-  }
-
-  if (!response.ok) {
-    throw new ApiError(body?.error?.message || `Request failed (${response.status}).`, {
-      status: response.status,
-      code: body?.error?.code || 'HTTP_ERROR',
-      retryable: response.status >= 500,
-    });
-  }
-
-  return body;
 }
 
 // --- Endpoints -----------------------------------------------------------
 
 // Course info, the 9 assessments and class statistics.
-export async function getCourse() {
-  return (await request('/api/course')).data;
+export async function getCourse({ signal } = {}) {
+  return (await request('/api/course', { signal })).data;
 }
 
 // One page of students: { data, pagination, filters }. The server caps `limit` at 20.
-export function getStudents({ page = 1, limit = 20, search, belowGrade } = {}) {
-  return request('/api/students', { params: { page, limit, search, belowGrade } });
+// `hasMissing` / `hasPending` (pass true to enable) filter to students with that kind of work.
+export function getStudents({ page = 1, limit = 20, search, belowGrade, hasMissing, hasPending, signal } = {}) {
+  return request('/api/students', {
+    params: { page, limit, search, belowGrade, hasMissing: hasMissing || undefined, hasPending: hasPending || undefined },
+    signal,
+  });
 }
 
 // One student's full detail. The server deliberately takes ~5s, so allow 20s.
-export async function getStudent(id) {
-  return (await request(`/api/students/${id}`, { timeoutMs: 20000 })).data;
+export async function getStudent(id, { signal } = {}) {
+  return (await request(`/api/students/${id}`, { timeoutMs: 20000, signal })).data;
 }

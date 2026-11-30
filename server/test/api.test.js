@@ -108,6 +108,29 @@ describe('API', () => {
       assert.ok(body.pagination.total > 3);
     });
 
+    it('hasMissing / hasPending only return students with that kind of work', async () => {
+      const missing = await api.get('/api/students?hasMissing=true');
+      assert.ok(missing.body.pagination.total > 0);
+      assert.ok(missing.body.data.every((s) => s.results.some((r) => r.status === 'missing')));
+
+      const pending = await api.get('/api/students?hasPending=true&limit=20&page=1');
+      assert.ok(pending.body.pagination.total > 0);
+      assert.ok(pending.body.data.every((s) => s.results.some((r) => r.status === 'pending')));
+
+      const off = await api.get('/api/students?hasMissing=false');
+      assert.equal(off.body.pagination.total, 45);
+    });
+
+    it('rejects an invalid hasMissing with 400', async () => {
+      const { status } = await api.get('/api/students?hasMissing=yes');
+      assert.equal(status, 400);
+    });
+
+    it('every student has a stable roll number', async () => {
+      const { body } = await api.get('/api/students?limit=3');
+      assert.deepEqual(body.data.map((s) => s.rollNumber), ['CS201-001', 'CS201-002', 'CS201-003']);
+    });
+
     it('rejects an invalid belowGrade with 400', async () => {
       for (const value of ['abc', '-1', '101', '']) {
         const { status } = await api.get(`/api/students?belowGrade=${value}`);

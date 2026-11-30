@@ -3,7 +3,7 @@ import { config } from './config.js';
 
 const app = createApp();
 
-app.listen(config.port, () => {
+app.listen(config.port, '0.0.0.0', () => {
   const { failure, studentDetail } = config;
   const mode = failure.highFailureMode ? 'HIGH failure mode' : 'normal mode';
 

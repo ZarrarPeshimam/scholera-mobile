@@ -2,8 +2,9 @@
 
 A mobile dashboard for professors (React Native + Expo) backed by a fake Express API.
 
-> **Status: Phase 1 of the build is complete (project setup + fake backend API).**
-> The dashboard UI and the Gemini assistant are not built yet, so the mobile app is only a connectivity check for now.
+> **Status: Phases 1 and 2 are complete (fake backend API + mobile UI).**
+> The mobile app has an Overview dashboard, a paginated Gradebook, a Student detail screen and an "Ask Class" placeholder.
+> The Gemini assistant is not built yet (Phase 3).
 
 ## Project structure
 
@@ -25,8 +26,15 @@ scholera-mobile/
     test/               node:test suites (grading rules, data, HTTP API)
     .env.example
   mobile/               Expo (SDK 58) app, plain JavaScript
-    App.js
-    src/{screens,components,navigation,services,hooks,utils}
+    App.js              Providers + navigation only
+    src/
+      screens/          Overview, Gradebook, StudentDetail, AskClass
+      components/       Cards, badges, student row, search, filter chips, loading/error states
+      navigation/       Bottom tabs (Overview, Gradebook, Ask Class) + student detail stack
+      services/         api.js (all HTTP, errors, cancellation)
+      hooks/            useResource, useGradebook (pagination/search/filter), useStudentDetail, CourseProvider
+      utils/            Formatting, status presentation, course summary/insights
+      constants/        Theme tokens, gradebook filters and page size
     .env.example
 ```
 
@@ -90,9 +98,13 @@ All responses are JSON. Errors always look like `{ "error": { "code", "message",
 | `GET /api/students?page=1&limit=20` | Paginated students, each with all 9 results (powers the gradebook). `limit` is 1-20, default 20 |
 | `GET /api/students?search=<name>` | Case-insensitive name match |
 | `GET /api/students?belowGrade=60` | Students whose current grade is below the value (0-100) |
+| `GET /api/students?hasMissing=true` | Students with at least one missing assessment (Phase 2 addition) |
+| `GET /api/students?hasPending=true` | Students with at least one assessment pending grading (Phase 2 addition) |
 | `GET /api/students/:id` | One student in detail with missing / pending / late summaries. **Takes about 5 seconds.** |
 
-`search`, `belowGrade`, `page` and `limit` can be combined. Filters are applied first, then pagination, so `pagination.total` describes the filtered set.
+`search`, `belowGrade`, `hasMissing`, `hasPending`, `page` and `limit` can be combined. Filters are applied first, then pagination, so `pagination.total` describes the filtered set.
+
+Phase 2 also added a derived `rollNumber` (e.g. `CS201-004`, from the student id) to every student object, because the seed data had none.
 
 ### `GET /api/students?page=1&limit=20`
 
@@ -168,7 +180,7 @@ X-Simulated-Failure: true
 ## Testing the API
 
 ```bash
-cd server && npm test        # 38 automated tests
+cd server && npm test        # 41 automated tests
 ```
 
 By hand (restart the server with `FAILURE_RATE=0 npm start` to avoid random 503s while exploring):
@@ -227,9 +239,18 @@ Worked example (student #4): Quiz 2 missing (counts as 0), Assignment 2 one day 
 ## Known limitations (Phase 1)
 
 - The server is stateless and in-memory; restarting changes nothing because the data is seeded.
-- The mobile app has no retry logic yet; the API service only classifies errors as retryable.
+- Mobile UI was verified by an Android bundle export, headless tests of the pagination/retry logic and API cross-checks, not on a physical device or emulator.
 - No authentication, by design (out of scope for this assignment).
+
+## Mobile app (Phase 2)
+
+- **Overview**: course details, class average, students below 60%, missing / pending / late counts, grade distribution, insights and per-assessment breakdown. Everything is derived from `GET /api/course`.
+- **Gradebook**: compact student cards (name, roll number, grade, missing/late/pending badges) with infinite scroll (20 per page), name search, filters (All, Below 60%, Missing work, Pending grading), pull-to-refresh and an expandable list of the nine scores. Failed refreshes or page loads keep the rows already loaded; duplicate page requests are prevented.
+- **Student details**: `GET /api/students/:id` (about 5 seconds) with a progress/loading panel, automatic retry of simulated failures and a manual Retry.
+- **Ask Class**: placeholder only.
+- Retryable failures (timeouts, 5xx incl. simulated 503s) are retried twice automatically before an error with a Retry button is shown.
+- Layouts wrap and stack at large system font sizes; statuses are always written out as text.
 
 ## Omitted scope
 
-To be completed as the later phases land (dashboard UI, Gemini assistant, demo video).
+To be completed as the later phases land (Gemini assistant, demo video).

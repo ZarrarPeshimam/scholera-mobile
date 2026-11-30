@@ -40,6 +40,13 @@ function parseQuery(query) {
     parsed.belowGrade = number;
   }
 
+  for (const name of ['hasMissing', 'hasPending']) {
+    if (query[name] !== undefined) {
+      if (query[name] !== 'true' && query[name] !== 'false') throw invalidParam(name, 'must be "true" or "false"');
+      if (query[name] === 'true') parsed[name] = true;
+    }
+  }
+
   return parsed;
 }
 

@@ -10,8 +10,12 @@ export const DEFAULT_PAGE_SIZE = 20;
 const assessmentsById = new Map(assessments.map((a) => [a.id, a]));
 
 // Grades are calculated once at startup; the fake data never changes.
+// The brief asks for a roll number but the seed data has none, so derive a stable one from the id.
+export const formatRollNumber = (id) => `CS201-${String(id).padStart(3, '0')}`;
+
 const students = rawStudents.map((raw) => ({
   id: raw.id,
+  rollNumber: formatRollNumber(raw.id),
   name: raw.name,
   email: raw.email,
   ...gradeStudent(raw.results),
@@ -26,7 +30,7 @@ export function getAllGradedStudents() {
  * Filters are applied first, THEN the result is paginated, so `total` and
  * `totalPages` always describe the filtered set.
  */
-export function listStudents({ page = 1, limit = DEFAULT_PAGE_SIZE, search, belowGrade } = {}) {
+export function listStudents({ page = 1, limit = DEFAULT_PAGE_SIZE, search, belowGrade, hasMissing, hasPending } = {}) {
   let matches = students;
 
   if (search) {
@@ -38,6 +42,10 @@ export function listStudents({ page = 1, limit = DEFAULT_PAGE_SIZE, search, belo
     // Students with no grade yet (currentGrade === null) are not "below" anything.
     matches = matches.filter((s) => s.currentGrade !== null && s.currentGrade < belowGrade);
   }
+
+  // Optional work-status filters (additive; used by the mobile gradebook tabs).
+  if (hasMissing) matches = matches.filter((s) => s.results.some((r) => r.status === RESULT_STATUS.MISSING));
+  if (hasPending) matches = matches.filter((s) => s.results.some((r) => r.status === RESULT_STATUS.PENDING));
 
   const total = matches.length;
   const totalPages = Math.ceil(total / limit);
@@ -53,7 +61,12 @@ export function listStudents({ page = 1, limit = DEFAULT_PAGE_SIZE, search, belo
       hasNextPage: page < totalPages,
       hasPreviousPage: page > 1 && total > 0,
     },
-    filters: { search: search ?? null, belowGrade: belowGrade ?? null },
+    filters: {
+      search: search ?? null,
+      belowGrade: belowGrade ?? null,
+      hasMissing: hasMissing ?? null,
+      hasPending: hasPending ?? null,
+    },
   };
 }
 
