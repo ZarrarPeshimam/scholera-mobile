@@ -1,0 +1,22 @@
+{
+  "name": "scholera-server",
+  "version": "1.0.0",
+  "description": "Fake course API for the Scholera mobile take-home (in-memory data, simulated latency and failures)",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "start:high-failure": "node src/index.js --high-failure",
+    "dev": "node --watch src/index.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0"
+  }
+}

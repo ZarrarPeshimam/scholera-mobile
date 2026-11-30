@@ -1,0 +1,53 @@
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, getStudentDetail, listStudents } from '../services/student.service.js';
+import { AppError } from '../utils/errors.js';
+
+// Controllers do HTTP things only: parse + validate input, call a service, shape the response.
+
+function invalidParam(name, message) {
+  return new AppError(400, 'INVALID_PARAMETER', `Invalid "${name}": ${message}`, { parameter: name });
+}
+
+function parseInteger(name, raw, { min, max }) {
+  if (typeof raw !== 'string' || !/^-?\d+$/.test(raw.trim())) throw invalidParam(name, 'must be an integer');
+  const value = Number(raw);
+  if (value < min || (max !== undefined && value > max)) {
+    throw invalidParam(name, max !== undefined ? `must be between ${min} and ${max}` : `must be at least ${min}`);
+  }
+  return value;
+}
+
+function parseQuery(query) {
+  const parsed = {};
+
+  parsed.page = query.page === undefined ? 1 : parseInteger('page', query.page, { min: 1 });
+  parsed.limit =
+    query.limit === undefined
+      ? DEFAULT_PAGE_SIZE
+      : parseInteger('limit', query.limit, { min: 1, max: MAX_PAGE_SIZE });
+
+  if (query.search !== undefined) {
+    if (typeof query.search !== 'string') throw invalidParam('search', 'must be a single text value');
+    const search = query.search.trim();
+    if (search) parsed.search = search; // an empty search means "no search"
+  }
+
+  if (query.belowGrade !== undefined) {
+    const value = typeof query.belowGrade === 'string' ? query.belowGrade.trim() : '';
+    const number = Number(value);
+    if (value === '' || !Number.isFinite(number) || number < 0 || number > 100) {
+      throw invalidParam('belowGrade', 'must be a number between 0 and 100');
+    }
+    parsed.belowGrade = number;
+  }
+
+  return parsed;
+}
+
+export function getStudents(req, res) {
+  res.json(listStudents(parseQuery(req.query)));
+}
+
+export function getStudent(req, res) {
+  const id = parseInteger('id', req.params.id, { min: 1 });
+  res.json({ data: getStudentDetail(id) });
+}

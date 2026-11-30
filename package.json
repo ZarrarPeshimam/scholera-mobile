@@ -1,0 +1,14 @@
+{
+  "name": "scholera-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Scholera take-home: professor course dashboard (React Native + Express). This root package only holds convenience scripts; server/ and mobile/ are independent npm projects.",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix mobile install",
+    "server": "npm --prefix server start",
+    "server:dev": "npm --prefix server run dev",
+    "server:high-failure": "npm --prefix server run start:high-failure",
+    "mobile": "npm --prefix mobile start",
+    "test": "npm --prefix server test"
+  }
+}

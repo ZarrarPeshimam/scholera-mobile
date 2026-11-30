@@ -1,0 +1,93 @@
+import { assessments } from '../data/course.js';
+import { students as rawStudents } from '../data/students.js';
+import { AppError } from '../utils/errors.js';
+import { round2 } from '../utils/numbers.js';
+import { RESULT_STATUS, gradeStudent } from './grade.service.js';
+
+export const MAX_PAGE_SIZE = 20;
+export const DEFAULT_PAGE_SIZE = 20;
+
+const assessmentsById = new Map(assessments.map((a) => [a.id, a]));
+
+// Grades are calculated once at startup; the fake data never changes.
+const students = rawStudents.map((raw) => ({
+  id: raw.id,
+  name: raw.name,
+  email: raw.email,
+  ...gradeStudent(raw.results),
+}));
+
+// Compact view used by the list endpoint (enough to render the gradebook grid).
+export function getAllGradedStudents() {
+  return students;
+}
+
+/**
+ * Filters are applied first, THEN the result is paginated, so `total` and
+ * `totalPages` always describe the filtered set.
+ */
+export function listStudents({ page = 1, limit = DEFAULT_PAGE_SIZE, search, belowGrade } = {}) {
+  let matches = students;
+
+  if (search) {
+    const needle = search.toLowerCase();
+    matches = matches.filter((s) => s.name.toLowerCase().includes(needle));
+  }
+
+  if (belowGrade !== undefined) {
+    // Students with no grade yet (currentGrade === null) are not "below" anything.
+    matches = matches.filter((s) => s.currentGrade !== null && s.currentGrade < belowGrade);
+  }
+
+  const total = matches.length;
+  const totalPages = Math.ceil(total / limit);
+  const start = (page - 1) * limit;
+
+  return {
+    data: matches.slice(start, start + limit),
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1 && total > 0,
+    },
+    filters: { search: search ?? null, belowGrade: belowGrade ?? null },
+  };
+}
+
+// Detail view: the list view plus assessment metadata and missing/pending/late summaries.
+export function getStudentDetail(id) {
+  const student = students.find((s) => s.id === id);
+  if (!student) throw new AppError(404, 'STUDENT_NOT_FOUND', `No student with id ${id}`);
+
+  const results = student.results.map((result) => {
+    const { name, type, weight } = assessmentsById.get(result.assessmentId);
+    return { name, type, weight: round2(weight), ...result };
+  });
+
+  const workWithStatus = (status) =>
+    results.filter((r) => r.status === status).map((r) => ({ assessmentId: r.assessmentId, name: r.name }));
+
+  return {
+    ...student,
+    results,
+    summary: {
+      gradedCount: results.filter((r) => r.status === RESULT_STATUS.GRADED).length,
+      lateCount: results.filter((r) => r.status === RESULT_STATUS.LATE).length,
+      missingCount: results.filter((r) => r.status === RESULT_STATUS.MISSING).length,
+      pendingCount: results.filter((r) => r.status === RESULT_STATUS.PENDING).length,
+      lateWork: results
+        .filter((r) => r.status === RESULT_STATUS.LATE)
+        .map((r) => ({
+          assessmentId: r.assessmentId,
+          name: r.name,
+          daysLate: r.daysLate,
+          latePenaltyPercent: r.latePenaltyPercent,
+        })),
+      missingWork: workWithStatus(RESULT_STATUS.MISSING),
+      pendingWork: workWithStatus(RESULT_STATUS.PENDING),
+    },
+  };
+}
