@@ -9,7 +9,8 @@
     "start": "node src/index.js",
     "start:high-failure": "node src/index.js --high-failure",
     "dev": "node --watch src/index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:integration": "node --test tests/assistant.integration.test.js"
   },
   "engines": {
     "node": ">=20"

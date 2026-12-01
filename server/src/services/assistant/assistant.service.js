@@ -51,7 +51,7 @@ function namesIn(text) {
  * adapter, or a fake in tests). Pass null when no API key is configured.
  */
 export function createAssistantService({ client, maxToolRounds = config.gemini.maxToolRounds } = {}) {
-  async function chat({ message, history, signal }) {
+  async function chat({ message, history, signal, requestId }) {
     if (!client) {
       throw new AssistantError(503, 'ASSISTANT_NOT_CONFIGURED', 'The assistant is not set up on the server yet (missing Gemini API key).');
     }
@@ -64,7 +64,7 @@ export function createAssistantService({ client, maxToolRounds = config.gemini.m
     for (let round = 0; round <= maxToolRounds; round += 1) {
       let result;
       try {
-        result = await client.generate({ systemInstruction: SYSTEM_PROMPT, contents, tools: TOOL_DECLARATIONS, signal });
+        result = await client.generate({ systemInstruction: SYSTEM_PROMPT, contents, tools: TOOL_DECLARATIONS, signal, requestId });
       } catch (error) {
         // Whatever the client throws, only a mapped, safe AssistantError leaves this service.
         throw error instanceof AssistantError ? error : mapGeminiError(error, signal);

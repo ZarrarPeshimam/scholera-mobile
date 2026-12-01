@@ -35,7 +35,18 @@ export function useAssistantChat({ knownAssessmentIds } = {}) {
       try {
         const data = await postAssistantChat({ message: userMessage.text, history, signal: controller.signal });
         if (gen !== generation.current) return;
+        // TEMP_DEBUG_LOGGING: remove after diagnosing 502 / empty-response issue
+        console.log('[mobile:hook:assistant]', {
+          hasData: Boolean(data && typeof data === 'object'),
+          dataKeys: data && typeof data === 'object' ? Object.keys(data) : [],
+          replyType: typeof data?.reply,
+          replyLength: typeof data?.reply === 'string' ? data.reply.length : 0,
+          trimmedLength: typeof data?.reply === 'string' ? data.reply.trim().length : 0,
+        });
         if (!data || typeof data.reply !== 'string' || !data.reply.trim()) {
+          console.warn('[mobile:hook:assistant] Empty or unreadable reply field', {
+            reason: !data ? 'missing_data' : typeof data.reply !== 'string' ? 'reply_not_string' : 'reply_blank',
+          });
           throw Object.assign(new Error('The assistant sent an answer the app could not read.'), { retryable: true });
         }
         update(userMessage.id, { failed: false, error: null });

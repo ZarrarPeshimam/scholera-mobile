@@ -6,8 +6,8 @@ import { getCourseOverview } from '../src/services/course.service.js';
 import { buildAction, sanitizeAction } from '../src/services/assistant/actions.js';
 import { MAX_MESSAGE_LENGTH, createAssistantService, parseChatRequest } from '../src/services/assistant/assistant.service.js';
 import { AssistantError } from '../src/services/assistant/errors.js';
-import { mapGeminiError, normalizeResponse } from '../src/services/assistant/gemini.js';
-import { DECLINE_MESSAGES, MAX_RESULTS, executeTool } from '../src/services/assistant/tools.js';
+import { createGeminiClient, mapGeminiError, normalizeResponse } from '../src/services/assistant/gemini.js';
+import { DECLINE_MESSAGES, MAX_RESULTS, TOOL_DECLARATIONS, executeTool } from '../src/services/assistant/tools.js';
 import { getAllGradedStudents } from '../src/services/student.service.js';
 
 // Independent of the services: read statuses straight from the seeded raw data.
@@ -374,6 +374,67 @@ describe('Gemini failures become safe errors', () => {
     const controller = new AbortController();
     controller.abort();
     assert.equal(mapGeminiError(new Error('x'), controller.signal).code, 'CANCELLED');
+  });
+
+  it('logs structured Gemini error status, code, message and details while redacting keys', () => {
+    const originalError = console.error;
+    const logged = [];
+    console.error = (...a) => logged.push(a.join(' '));
+    try {
+      const payload = {
+        error: {
+          code: 400,
+          status: 'INVALID_ARGUMENT',
+          message: `Bad field in request for ?key=${SECRET}`,
+          details: [{ '@type': 'type.googleapis.com/google.rpc.BadRequest', fieldViolations: [{ field: 'tools' }] }],
+        },
+      };
+      const apiErr = Object.assign(new Error(JSON.stringify(payload)), { name: 'ApiError', status: 400 });
+      const error = mapGeminiError(apiErr);
+      assert.equal(error.code, 'ASSISTANT_REQUEST_REJECTED');
+      const line = logged.join('\n');
+      assert.match(line, /INVALID_ARGUMENT/);
+      assert.match(line, /Bad field in request/);
+      assert.match(line, /fieldViolations/);
+      assert.ok(!line.includes(SECRET), 'secret must be redacted from logs');
+    } finally {
+      console.error = originalError;
+    }
+  });
+});
+
+describe('Gemini client request format (mocked transport)', () => {
+  it('targets v1beta and omits empty OBJECT parameters on parameterless tools', async () => {
+    const captured = [];
+    const client = createGeminiClient({
+      apiKey: 'TEST_ONLY_KEY',
+      model: 'gemini-2.5-flash',
+      timeoutMs: 5000,
+      fetch: async (url, init) => {
+        captured.push({ url: String(url), body: JSON.parse(init.body) });
+        return new Response(
+          JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'All good.' }] } }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    });
+
+    const out = await client.generate({
+      systemInstruction: 'Be helpful.',
+      contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
+      tools: TOOL_DECLARATIONS,
+    });
+    assert.equal(out.text, 'All good.');
+    assert.equal(captured.length, 1);
+    assert.match(captured[0].url, /\/v1beta\/models\/gemini-2\.5-flash:generateContent$/);
+    const decls = captured[0].body.tools[0].functionDeclarations;
+    const summaryTool = decls.find((d) => d.name === 'get_class_summary');
+    assert.equal(summaryTool.parameters, undefined);
+    for (const d of decls) {
+      if (d.parameters?.type === 'OBJECT') {
+        assert.ok(Object.keys(d.parameters.properties || {}).length > 0, `${d.name} must have non-empty properties`);
+      }
+    }
   });
 });
 

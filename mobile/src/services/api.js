@@ -115,5 +115,14 @@ export async function getStudent(id, { signal } = {}) {
 // Returns { reply, results, action, refused }; the caller must validate `action` before using it.
 // Generous timeout: the server may call Gemini several times for one question.
 export async function postAssistantChat({ message, history = [], signal }) {
-  return (await request('/api/assistant/chat', { method: 'POST', body: { message, history }, timeoutMs: 45000, signal })).data;
+  const res = await request('/api/assistant/chat', { method: 'POST', body: { message, history }, timeoutMs: 45000, signal });
+  const data = res?.data;
+  // TEMP_DEBUG_LOGGING: remove after diagnosing 502 / empty-response issue
+  console.log('[mobile:api:assistant]', {
+    topLevelKeys: res && typeof res === 'object' ? Object.keys(res) : [],
+    dataKeys: data && typeof data === 'object' ? Object.keys(data) : [],
+    hasReply: typeof data?.reply === 'string' && data.reply.trim().length > 0,
+    replyLength: typeof data?.reply === 'string' ? data.reply.length : 0,
+  });
+  return data;
 }

@@ -315,7 +315,6 @@ export const TOOLS = {
     declaration: {
       name: 'get_class_summary',
       description: 'Class-level statistics: student count, class average, median, students below 60%, and missing/pending/late counts.',
-      parameters: { type: 'OBJECT', properties: {} },
     },
   },
   find_students_by_grade: {
