@@ -9,6 +9,6 @@
     "server:dev": "npm --prefix server run dev",
     "server:high-failure": "npm --prefix server run start:high-failure",
     "mobile": "npm --prefix mobile start",
-    "test": "npm --prefix server test"
+    "test": "npm --prefix server test && npm --prefix mobile test"
   }
 }

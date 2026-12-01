@@ -19,24 +19,27 @@ const INITIAL = {
 //  - A new search/filter resets the list and cancels anything in flight.
 //  - loadMore() ignores calls while a request is running, so duplicate pages can't be requested.
 //  - Failed refreshes / page loads never throw away rows that are already loaded.
-export function useGradebook({ search, filterKey }) {
+// `workFilter` ({ status, assessmentId|null }) is the optional assistant filter, e.g. missing + quiz-5.
+export function useGradebook({ search, filterKey, workFilter = null }) {
   const [state, setState] = useState(INITIAL);
 
   const stateRef = useRef(state);
   stateRef.current = state;
-  const queryRef = useRef({ search, filterKey });
-  queryRef.current = { search, filterKey };
+  const queryRef = useRef({ search, filterKey, workFilter });
+  queryRef.current = { search, filterKey, workFilter };
+  const workKey = workFilter ? `${workFilter.status}|${workFilter.assessmentId ?? ''}` : '';
   const generation = useRef(0); // bumped whenever the list is reset/refreshed; late responses are dropped
   const abortRef = useRef(null);
   const loadingMoreRef = useRef(false); // synchronous guard (state updates are async)
 
   const fetchPage = useCallback((page, signal) => {
-    const { search: q, filterKey: key } = queryRef.current;
+    const { search: q, filterKey: key, workFilter: work } = queryRef.current;
     return getStudents({
       page,
       limit: PAGE_SIZE,
       search: q || undefined,
       ...FILTER_BY_KEY[key].params,
+      ...(work ? { status: work.status, assessmentId: work.assessmentId || undefined } : {}),
       signal,
     });
   }, []);
@@ -140,7 +143,7 @@ export function useGradebook({ search, filterKey }) {
       generation.current += 1;
       abortRef.current?.abort();
     };
-  }, [search, filterKey, loadFirst]);
+  }, [search, filterKey, workKey, loadFirst]);
 
   return { ...state, retry: loadFirst, refresh, loadMore };
 }

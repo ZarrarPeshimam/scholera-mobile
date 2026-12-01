@@ -9,6 +9,10 @@ export const DEFAULT_PAGE_SIZE = 20;
 
 const assessmentsById = new Map(assessments.map((a) => [a.id, a]));
 
+// Work statuses that can be filtered on (graded work is never "filtered for").
+export const WORK_STATUSES = Object.freeze([RESULT_STATUS.MISSING, RESULT_STATUS.PENDING, RESULT_STATUS.LATE]);
+export const isAssessmentId = (id) => typeof id === 'string' && assessmentsById.has(id);
+
 // Grades are calculated once at startup; the fake data never changes.
 // The brief asks for a roll number but the seed data has none, so derive a stable one from the id.
 export const formatRollNumber = (id) => `CS201-${String(id).padStart(3, '0')}`;
@@ -27,10 +31,36 @@ export function getAllGradedStudents() {
 }
 
 /**
+ * Students with at least one result of `status`, optionally limited to one assessment
+ * (`assessmentId`) or one kind of assessment (`assessmentType`: quiz | assignment | midterm).
+ * Shared by GET /api/students and the assistant tools, so the Gradebook and the
+ * assistant can never disagree about who "missed Quiz 5".
+ */
+export function filterByWorkStatus(list, { status, assessmentId, assessmentType }) {
+  return list.filter((s) =>
+    s.results.some(
+      (r) =>
+        r.status === status &&
+        (!assessmentId || r.assessmentId === assessmentId) &&
+        (!assessmentType || assessmentsById.get(r.assessmentId)?.type === assessmentType),
+    ),
+  );
+}
+
+/**
  * Filters are applied first, THEN the result is paginated, so `total` and
  * `totalPages` always describe the filtered set.
  */
-export function listStudents({ page = 1, limit = DEFAULT_PAGE_SIZE, search, belowGrade, hasMissing, hasPending } = {}) {
+export function listStudents({
+  page = 1,
+  limit = DEFAULT_PAGE_SIZE,
+  search,
+  belowGrade,
+  hasMissing,
+  hasPending,
+  status,
+  assessmentId,
+} = {}) {
   let matches = students;
 
   if (search) {
@@ -46,6 +76,9 @@ export function listStudents({ page = 1, limit = DEFAULT_PAGE_SIZE, search, belo
   // Optional work-status filters (additive; used by the mobile gradebook tabs).
   if (hasMissing) matches = matches.filter((s) => s.results.some((r) => r.status === RESULT_STATUS.MISSING));
   if (hasPending) matches = matches.filter((s) => s.results.some((r) => r.status === RESULT_STATUS.PENDING));
+
+  // Phase 3 addition: one status, optionally on one assessment (e.g. missing + quiz-5).
+  if (status) matches = filterByWorkStatus(matches, { status, assessmentId });
 
   const total = matches.length;
   const totalPages = Math.ceil(total / limit);
@@ -66,6 +99,8 @@ export function listStudents({ page = 1, limit = DEFAULT_PAGE_SIZE, search, belo
       belowGrade: belowGrade ?? null,
       hasMissing: hasMissing ?? null,
       hasPending: hasPending ?? null,
+      status: status ?? null,
+      assessmentId: assessmentId ?? null,
     },
   };
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Button from '../components/Button';
 import EmptyState from '../components/EmptyState';
@@ -10,17 +10,19 @@ import LoadingState from '../components/LoadingState';
 import ScreenHeader from '../components/ScreenHeader';
 import SearchBar from '../components/SearchBar';
 import StudentRow from '../components/StudentRow';
-import { FILTER_BY_KEY, GRADEBOOK_FILTERS, SEARCH_DEBOUNCE_MS } from '../constants/gradebook';
-import { colors, spacing, type } from '../constants/theme';
+import { FILTER_BY_KEY, GRADEBOOK_FILTERS, SEARCH_DEBOUNCE_MS, WORK_STATUS_KEYS } from '../constants/gradebook';
+import { MIN_TOUCH, colors, radius, spacing, tones, type } from '../constants/theme';
 import { useCourse } from '../hooks/CourseProvider';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useGradebook } from '../hooks/useGradebook';
 import { useLargeText } from '../hooks/useLargeText';
-import { pluralize } from '../utils/format';
+import { pluralize, prettifyAssessmentId } from '../utils/format';
+import { getStatusMeta } from '../utils/status';
 
 export default function GradebookScreen({ navigation, route }) {
   const [searchText, setSearchText] = useState('');
   const [filterKey, setFilterKey] = useState('all');
+  const [workFilter, setWorkFilter] = useState(null); // set by Ask Class, e.g. { status: 'missing', assessmentId: 'quiz-5' }
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const stacked = useLargeText();
   const { assessmentsById } = useCourse();
@@ -28,16 +30,24 @@ export default function GradebookScreen({ navigation, route }) {
   // The Overview screen can deep-link into a filter (e.g. "Review students below 60%").
   const requestedFilter = route.params?.filter;
   const requestNonce = route.params?.nonce;
+  // Ask Class can also ask for one kind of work (missing / pending / late), optionally on one assessment.
+  const requestedStatus = route.params?.status;
+  const requestedAssessmentId = route.params?.assessmentId;
   useEffect(() => {
-    if (requestedFilter && FILTER_BY_KEY[requestedFilter]) {
+    if (requestedStatus && WORK_STATUS_KEYS.includes(requestedStatus)) {
+      setWorkFilter({ status: requestedStatus, assessmentId: requestedAssessmentId || null });
+      setFilterKey('all');
+      setSearchText('');
+    } else if (requestedFilter && FILTER_BY_KEY[requestedFilter]) {
+      setWorkFilter(null);
       setFilterKey(requestedFilter);
       setSearchText('');
     }
-  }, [requestedFilter, requestNonce]);
+  }, [requestedFilter, requestedStatus, requestedAssessmentId, requestNonce]);
 
   const search = useDebouncedValue(searchText.trim(), SEARCH_DEBOUNCE_MS);
   const { status, items, pagination, error, isRefreshing, refreshError, isLoadingMore, loadMoreError, retry, refresh, loadMore } =
-    useGradebook({ search, filterKey });
+    useGradebook({ search, filterKey, workFilter });
 
   const openStudent = useCallback((student) => navigation.navigate('StudentDetail', { student }), [navigation]);
 
@@ -64,12 +74,22 @@ export default function GradebookScreen({ navigation, route }) {
     [assessmentsById, expandedIds, toggleExpanded, openStudent, stacked],
   );
 
+  const selectFilter = useCallback((key) => {
+    setWorkFilter(null);
+    setFilterKey(key);
+  }, []);
+
   const resetFilters = () => {
     setSearchText('');
     setFilterKey('all');
+    setWorkFilter(null);
   };
 
-  const filtering = filterKey !== 'all' || searchText.trim() !== '';
+  const workFilterLabel = workFilter
+    ? `${workFilter.assessmentId ? (assessmentsById[workFilter.assessmentId]?.name ?? prettifyAssessmentId(workFilter.assessmentId)) : 'Any assessment'} · ${getStatusMeta(workFilter.status).label}`
+    : null;
+
+  const filtering = filterKey !== 'all' || workFilter !== null || searchText.trim() !== '';
   const total = pagination?.total ?? 0;
 
   // Kept as an element (not an inline component) so the search field keeps focus while typing.
@@ -77,7 +97,20 @@ export default function GradebookScreen({ navigation, route }) {
     () => (
       <View style={styles.controls}>
         <SearchBar value={searchText} onChangeText={setSearchText} />
-        <FilterChips options={GRADEBOOK_FILTERS} selectedKey={filterKey} onSelect={setFilterKey} />
+        <FilterChips options={GRADEBOOK_FILTERS} selectedKey={workFilter ? null : filterKey} onSelect={selectFilter} />
+        {workFilterLabel ? (
+          <View style={styles.workFilter}>
+            <Text style={styles.workFilterText}>Filtered by Ask Class: {workFilterLabel}</Text>
+            <Pressable
+              onPress={() => setWorkFilter(null)}
+              accessibilityRole="button"
+              accessibilityLabel="Clear Ask Class filter"
+              style={styles.workFilterClear}
+            >
+              <Text style={styles.workFilterClearText}>Clear</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {refreshError ? (
           <ErrorBanner message="Couldn't refresh. Showing the students already loaded." onRetry={refresh} />
         ) : null}
@@ -88,7 +121,7 @@ export default function GradebookScreen({ navigation, route }) {
         ) : null}
       </View>
     ),
-    [searchText, filterKey, refreshError, refresh, status, total, items.length],
+    [searchText, filterKey, workFilterLabel, selectFilter, refreshError, refresh, status, total, items.length],
   );
 
   let empty = null;
@@ -166,6 +199,20 @@ const styles = StyleSheet.create({
   listContent: { paddingBottom: spacing.xxl },
   controls: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.md },
   count: { ...type.captionStrong },
+  workFilter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    backgroundColor: tones.info.bg,
+    borderColor: tones.info.border,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingLeft: spacing.md,
+  },
+  workFilterText: { ...type.captionStrong, color: tones.info.fg, flexShrink: 1, paddingVertical: spacing.sm },
+  workFilterClear: { minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, paddingHorizontal: spacing.md, justifyContent: 'center', marginLeft: 'auto' },
+  workFilterClearText: { ...type.bodyStrong, color: tones.info.fg },
   footer: { padding: spacing.lg, alignItems: 'center', gap: spacing.sm },
   footerText: { ...type.caption, textAlign: 'center' },
   footerError: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },

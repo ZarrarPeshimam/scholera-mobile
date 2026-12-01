@@ -2,9 +2,8 @@
 
 A mobile dashboard for professors (React Native + Expo) backed by a fake Express API.
 
-> **Status: Phases 1 and 2 are complete (fake backend API + mobile UI).**
-> The mobile app has an Overview dashboard, a paginated Gradebook, a Student detail screen and an "Ask Class" placeholder.
-> The Gemini assistant is not built yet (Phase 3).
+> **Status: Phases 1, 2 and 3 are implemented (fake backend API, mobile UI, Gemini "Ask the Class" assistant).**
+> The assistant needs a Gemini API key on the server (see [Ask the Class](#ask-the-class-phase-3)). Everything else runs without one.
 
 ## Project structure
 
@@ -247,10 +246,106 @@ Worked example (student #4): Quiz 2 missing (counts as 0), Assignment 2 one day 
 - **Overview**: course details, class average, students below 60%, missing / pending / late counts, grade distribution, insights and per-assessment breakdown. Everything is derived from `GET /api/course`.
 - **Gradebook**: compact student cards (name, roll number, grade, missing/late/pending badges) with infinite scroll (20 per page), name search, filters (All, Below 60%, Missing work, Pending grading), pull-to-refresh and an expandable list of the nine scores. Failed refreshes or page loads keep the rows already loaded; duplicate page requests are prevented.
 - **Student details**: `GET /api/students/:id` (about 5 seconds) with a progress/loading panel, automatic retry of simulated failures and a manual Retry.
-- **Ask Class**: placeholder only.
+- **Ask Class**: the AI assistant, see [Ask the Class](#ask-the-class-phase-3).
 - Retryable failures (timeouts, 5xx incl. simulated 503s) are retried twice automatically before an error with a Retry button is shown.
 - Layouts wrap and stack at large system font sizes; statuses are always written out as text.
 
-## Omitted scope
+## Ask the Class (Phase 3)
 
-To be completed as the later phases land (Gemini assistant, demo video).
+A course assistant for the instructor: ask in plain language, get answers grounded in the gradebook, and (after a tap) jump to the matching Gradebook filter or student.
+
+### Configure Gemini (backend only)
+
+```bash
+cd server
+cp .env.example .env     # then edit .env and set:
+#   GEMINI_API_KEY=<your key from https://aistudio.google.com/apikey>
+#   GEMINI_MODEL=gemini-2.5-flash       (optional; any Gemini model that supports function calling)
+npm run dev
+```
+
+The key is read by the Express server only. It is never sent to, or bundled into, the mobile app (there is no `EXPO_PUBLIC_` variable for it), never logged, and never returned in errors. `server/.env` is git-ignored. Without a key the rest of the app works and Ask Class shows "The assistant is not set up on the server yet".
+
+### Run
+
+```bash
+npm run install:all
+npm run server           # terminal 1 (Express on :4000)
+npm run mobile           # terminal 2 (Expo)
+```
+
+### Architecture
+
+```
+Ask Class screen (React Native)
+   -> POST /api/assistant/chat { message, history }
+   -> Gemini (official @google/genai SDK) with function declarations
+   -> backend tool functions (validated arguments, bounded results)
+   -> existing student / course services + grade calculation (source of truth)
+   -> verified tool results back to Gemini -> short natural-language reply
+   <- { reply, results[], action, refused }
+   -> app validates `action` again, then shows a button; navigation happens only on tap
+```
+
+- Gemini has no database, file or URL access. Its only capabilities are the tools below, which call the existing services directly (so grade rules are not duplicated or changed).
+- The tool loop is capped (4 rounds, 4 calls per round). Conversation history is text only, last 8 messages, 1000 characters each, and every fact is re-fetched by tools on every question.
+- A guard rejects any reply that names a roster student no tool returned in that turn (the user gets a retryable error rather than a possibly invented name).
+- `/api/assistant/*` is mounted before the random 503 simulator (that simulator exists to exercise the gradebook screens) and has its own per-IP rate limit (`ASSISTANT_RATE_LIMIT_PER_MINUTE`, default 30).
+
+### Tools
+
+| Tool | Purpose |
+| --- | --- |
+| `get_class_summary` | Students, average/median, students below 60%, missing/pending/late counts |
+| `find_students_by_grade` | Students below / above / equal to a percentage (limit 25) |
+| `find_students_by_assessment_status` | Students with `missing`, `pending` or `late` work, for one assessment, one type (e.g. assignments) or any |
+| `get_student_details` | One student: grade, all nine assessments, late days/penalties, missing and pending work |
+| `get_assessment_summary` | Counts and score statistics for one assessment |
+| `find_student_by_name` | Resolves a name to a student id; several matches = ambiguous, the assistant asks which |
+| `propose_app_action` | Offers an allowlisted app action (below) |
+| `decline_request` | Fixed refusal for off-topic, grade-changing or unsupported requests |
+
+Missing (not submitted, counts as zero), pending (not graded yet, excluded) and late (submitted late, penalised) are kept separate everywhere. There is no tool that modifies data.
+
+### App actions
+
+| Action | Payload | Result in the app |
+| --- | --- | --- |
+| `FILTER_GRADEBOOK` | `{ filter: "below_60" }` or `{ filter: "work_status", status, assessmentId \| null }` | Opens Gradebook with that filter (existing chips for below 60 / any missing / any pending; a clearable "Filtered by Ask Class" banner for assessment-specific and late filters) |
+| `OPEN_STUDENT` | `{ studentId, student: { id, name, rollNumber } }` | Opens that student's detail screen |
+
+The model only names an action and parameters; the backend validates them against real data and builds the payload. The app validates again (`mobile/src/utils/assistantActions.js`) and builds the navigation call itself, so unknown types, extra fields, screens or URLs are ignored. Actions always need a tap on an explicit button. Student rows in result cards open the student directly.
+
+To support the "missed quiz 5" and "late" Gradebook filters, `GET /api/students` gained optional `status=missing|pending|late` and `assessmentId` parameters (additive; existing behaviour unchanged).
+
+### Example
+
+```
+POST /api/assistant/chat
+{ "message": "Who missed quiz 5?", "history": [] }
+
+200 { "data": {
+  "reply": "2 students missed Quiz 5. They are listed below.",
+  "results": [ { "kind": "students", "title": "Missing: Quiz 5", "total": 2,
+                 "students": [ { "id": 19, "name": "Leila Johnson", "rollNumber": "CS201-019", "currentGrade": 53.33, "note": "Quiz 5" } /* ...1 more */ ] } ],
+  "action": { "type": "FILTER_GRADEBOOK",
+              "payload": { "filter": "work_status", "status": "missing", "assessmentId": "quiz-5" },
+              "label": "View in Gradebook: Quiz 5: missing", "summary": "2 students match", "matchCount": 2 },
+  "refused": false } }
+```
+(Counts and the first student are from the seeded data; the reply wording is whatever Gemini writes.)
+
+Errors use the existing shape `{ error: { code, message, status, details: { retryable } } }`: `INVALID_REQUEST` (empty/over 500 chars), `ASSISTANT_NOT_CONFIGURED`, `ASSISTANT_AUTH_ERROR`, `ASSISTANT_RATE_LIMITED`, `ASSISTANT_TIMEOUT`, `ASSISTANT_UNAVAILABLE`, `ASSISTANT_BAD_RESPONSE`, `ASSISTANT_UNVERIFIED`. The app shows a Retry button only when `retryable` is true and keeps earlier messages.
+
+### Testing without Gemini credentials
+
+`npm test` (from the repo root) runs the server tests (Gemini is replaced by a scripted fake, no key, no network, no cost) and a small mobile test for the action validator. These cover the tools, validation, actions, refusals, error mapping and the HTTP endpoint. They do **not** test Gemini's own behaviour: choosing tools and wording, or follow-up understanding, only happen with a real key.
+
+### Known limitations
+
+- Whether Gemini picks the right tool, follows the scope rules and words answers well depends on the model; the code constrains and checks it (tool validation, the name guard, fixed refusals) but cannot guarantee it. Numbers in free text are not machine-checked; the result cards show the verified figures.
+- Out-of-scope refusals normally come from the `decline_request` tool; if the model replies in plain text instead, that text is shown as is.
+- "Equal to N%" means the grade rounds to N. Results given to the model are capped at 25 students.
+- Chat history lives in memory only (cleared when the app restarts or on Clear).
+- Keyboard handling uses `KeyboardAvoidingView` (padding on iOS, height on Android); layout should be checked on a device.
+- The mobile action test needs Node 20.19+ / 22.12+ (it imports an ES module from the Expo package).

@@ -1,4 +1,11 @@
-import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, getStudentDetail, listStudents } from '../services/student.service.js';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  WORK_STATUSES,
+  getStudentDetail,
+  isAssessmentId,
+  listStudents,
+} from '../services/student.service.js';
 import { AppError } from '../utils/errors.js';
 
 // Controllers do HTTP things only: parse + validate input, call a service, shape the response.
@@ -45,6 +52,17 @@ function parseQuery(query) {
       if (query[name] !== 'true' && query[name] !== 'false') throw invalidParam(name, 'must be "true" or "false"');
       if (query[name] === 'true') parsed[name] = true;
     }
+  }
+
+  // Phase 3 additions: ?status=missing|pending|late, optionally with ?assessmentId=quiz-5.
+  if (query.status !== undefined) {
+    if (!WORK_STATUSES.includes(query.status)) throw invalidParam('status', `must be one of ${WORK_STATUSES.join(', ')}`);
+    parsed.status = query.status;
+  }
+  if (query.assessmentId !== undefined) {
+    if (parsed.status === undefined) throw invalidParam('assessmentId', 'requires the "status" parameter');
+    if (!isAssessmentId(query.assessmentId)) throw invalidParam('assessmentId', 'is not a known assessment id');
+    parsed.assessmentId = query.assessmentId;
   }
 
   return parsed;

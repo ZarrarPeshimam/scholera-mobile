@@ -22,3 +22,6 @@ export const FILTER_BY_KEY = Object.fromEntries(GRADEBOOK_FILTERS.map((f) => [f.
 
 // Roughly how long GET /api/students/:id takes (used only to pace the loading bar).
 export const STUDENT_DETAIL_EXPECTED_MS = 5000;
+
+// Work-status filters the assistant can apply (optionally for one assessment). Mirrors the server.
+export const WORK_STATUS_KEYS = ['missing', 'pending', 'late'];

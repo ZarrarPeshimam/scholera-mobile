@@ -30,7 +30,7 @@ function buildQueryString(params = {}) {
   return query ? `?${query}` : '';
 }
 
-async function request(path, { params, timeoutMs = 10000, signal } = {}) {
+async function request(path, { params, timeoutMs = 10000, signal, method = 'GET', body: payload } = {}) {
   // `signal` lets callers cancel a request that is no longer needed (e.g. a stale search).
   if (signal?.aborted) throw new ApiError('Request cancelled.', { code: 'CANCELLED' });
 
@@ -47,7 +47,9 @@ async function request(path, { params, timeoutMs = 10000, signal } = {}) {
     let response;
     try {
       response = await fetch(`${API_BASE_URL}${path}${buildQueryString(params)}`, {
-        headers: { Accept: 'application/json' },
+        method,
+        headers: payload === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: payload === undefined ? undefined : JSON.stringify(payload),
         signal: controller.signal,
       });
     } catch (error) {
@@ -72,7 +74,8 @@ async function request(path, { params, timeoutMs = 10000, signal } = {}) {
       throw new ApiError(body?.error?.message || `Request failed (${response.status}).`, {
         status: response.status,
         code: body?.error?.code || 'HTTP_ERROR',
-        retryable: response.status >= 500,
+        // The server says explicitly whether a retry makes sense (e.g. AI rate limits); default to 5xx.
+        retryable: body?.error?.details?.retryable ?? response.status >= 500,
       });
     }
 
@@ -95,9 +98,10 @@ export async function getCourse({ signal } = {}) {
 
 // One page of students: { data, pagination, filters }. The server caps `limit` at 20.
 // `hasMissing` / `hasPending` (pass true to enable) filter to students with that kind of work.
-export function getStudents({ page = 1, limit = 20, search, belowGrade, hasMissing, hasPending, signal } = {}) {
+// `status` (missing | pending | late) with an optional `assessmentId` filters to one kind of work.
+export function getStudents({ page = 1, limit = 20, search, belowGrade, hasMissing, hasPending, status, assessmentId, signal } = {}) {
   return request('/api/students', {
-    params: { page, limit, search, belowGrade, hasMissing: hasMissing || undefined, hasPending: hasPending || undefined },
+    params: { page, limit, search, belowGrade, hasMissing: hasMissing || undefined, hasPending: hasPending || undefined, status, assessmentId },
     signal,
   });
 }
@@ -105,4 +109,11 @@ export function getStudents({ page = 1, limit = 20, search, belowGrade, hasMissi
 // One student's full detail. The server deliberately takes ~5s, so allow 20s.
 export async function getStudent(id, { signal } = {}) {
   return (await request(`/api/students/${id}`, { timeoutMs: 20000, signal })).data;
+}
+
+// Ask the class assistant. `history` is a short list of { role: 'user' | 'assistant', text }.
+// Returns { reply, results, action, refused }; the caller must validate `action` before using it.
+// Generous timeout: the server may call Gemini several times for one question.
+export async function postAssistantChat({ message, history = [], signal }) {
+  return (await request('/api/assistant/chat', { method: 'POST', body: { message, history }, timeoutMs: 45000, signal })).data;
 }

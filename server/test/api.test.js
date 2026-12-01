@@ -230,3 +230,35 @@ describe('failure simulation', () => {
     }
   });
 });
+
+describe('GET /api/students (work status filter, Phase 3)', () => {
+  let api;
+  before(async () => {
+    api = await startServer();
+  });
+  after(() => api.close());
+
+  it('?status=missing&assessmentId=quiz-5 matches the data', async () => {
+    const { students: raw } = await import('../src/data/students.js');
+    const expected = raw.filter((s) => s.results.find((r) => r.assessmentId === 'quiz-5').status === 'missing').length;
+    const { status, body } = await api.get('/api/students?status=missing&assessmentId=quiz-5&limit=20');
+    assert.equal(status, 200);
+    assert.equal(body.pagination.total, expected);
+    assert.ok(body.data.every((s) => s.results.find((r) => r.assessmentId === 'quiz-5').status === 'missing'));
+    assert.equal(body.filters.assessmentId, 'quiz-5');
+  });
+
+  it('?status=late works across all assessments', async () => {
+    const { body } = await api.get('/api/students?status=late');
+    assert.ok(body.pagination.total > 0);
+    assert.ok(body.data.every((s) => s.results.some((r) => r.status === 'late')));
+  });
+
+  it('rejects bad status / assessmentId values', async () => {
+    for (const q of ['status=graded', 'status=nope', 'assessmentId=quiz-5', 'status=missing&assessmentId=quiz-99']) {
+      const r = await api.get(`/api/students?${q}`);
+      assert.equal(r.status, 400, q);
+      assert.equal(r.body.error.code, 'INVALID_PARAMETER');
+    }
+  });
+});
