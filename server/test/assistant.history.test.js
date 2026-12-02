@@ -101,14 +101,14 @@ describe('conversation history (server)', () => {
   });
 
   it('answers EVERY function call of a round (Gemini needs one response per call), skipping extras', async () => {
-    const six = Array.from({ length: 6 }, () => ['get_class_summary', {}]);
+    const six = ['quiz-1', 'quiz-2', 'quiz-3', 'quiz-4', 'quiz-5', 'midterm'].map((assessment) => ['get_assessment_summary', { assessment }]);
     const { client, promise } = run([call(...six), reply('Done.')], 'Summarise', []);
     await promise;
     const last = client.requests[1].contents.at(-1);
     assert.equal(last.role, 'user');
     assert.equal(last.parts.length, 6);
     assert.ok(last.parts.slice(0, 4).every((p) => p.functionResponse.response.result));
-    assert.ok(last.parts.slice(4).every((p) => /skipped/.test(p.functionResponse.response.error)));
+    assert.ok(last.parts.slice(4).every((p) => /skipped/.test(p.functionResponse.response.error.message)));
   });
 
   it('rejects invalid history containers but ignores bad entries', () => {

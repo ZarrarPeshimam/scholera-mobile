@@ -288,11 +288,11 @@ describe('assistant service (mocked Gemini)', () => {
     const good = await chatWith([
       call(['find_students_by_grade', { threshold: 60, comparison: 'below' }], ['propose_app_action', { actionType: 'filter_gradebook', filter: 'below_60' }]),
       reply('Ten students are below 60%. You can open them in the Gradebook.'),
-    ]).promise;
+    ], 'Who is below 60%? Show them in the Gradebook').promise;
     assert.equal(good.action.type, 'FILTER_GRADEBOOK');
     assert.deepEqual(good.action.payload, { filter: 'below_60' });
 
-    const bad = await chatWith([call(['propose_app_action', { actionType: 'navigate', url: 'x' }]), reply('I could not open that.')]).promise;
+    const bad = await chatWith([call(['propose_app_action', { actionType: 'navigate', url: 'x' }]), reply('I could not open that.')], 'Open the Gradebook').promise;
     assert.equal(bad.action, null);
   });
 
@@ -330,28 +330,37 @@ describe('assistant service (mocked Gemini)', () => {
     assert.equal(out.results.length, 0);
   });
 
-  it('stops after a bounded number of tool rounds', async () => {
-    const script = Array.from({ length: 20 }, () => call(['get_class_summary', {}]));
+  it('stops after a bounded number of tool rounds and answers gracefully instead of failing with 502', async () => {
+    // A model that never stops asking for tools, even on the final (tools off) request and the synthesis request.
+    const script = Array.from({ length: 20 }, (_, i) => call(['find_students_by_grade', { threshold: 10 + i, comparison: 'above' }]));
     const client = fakeClient(script);
-    await assert.rejects(createAssistantService({ client, maxToolRounds: 3 }).chat({ message: 'loop', history: [] }), (e) => e.code === 'ASSISTANT_TOO_MANY_STEPS');
-    assert.equal(client.requests.length, 4);
+    const out = await createAssistantService({ client, maxToolRounds: 3 }).chat({ message: 'loop', history: [] });
+    assert.equal(out.refused, false);
+    assert.match(out.reply, /gradebook shows/i);
+    assert.ok(out.results.length >= 1, 'the results that WERE retrieved are not discarded');
+    assert.equal(client.requests.length, 5, '3 tool rounds + 1 forced-text request + 1 tool-less synthesis request');
     assert.ok(client.requests[0].tools.length > 0);
     assert.equal(client.requests[0].disableToolCalling, false);
     assert.equal(client.requests[3].disableToolCalling, true, 'final round should disable tool calling');
+    assert.equal(client.requests[4].tools.length, 0, 'the synthesis request offers no tools at all');
   });
 
-  it('detects repeated identical tool calls without blocking different arguments', async () => {
+  it('runs a repeated identical tool call once and hands back the first result, without blocking different arguments', async () => {
     const script = [
-      call(['find_students_by_grade', { comparison: 'below', threshold: 60 }]),
-      call(['find_students_by_grade', { threshold: 60, comparison: 'below' }]), // identical (different key order)
-      call(['find_students_by_grade', { threshold: 90, comparison: 'above' }]), // different args -> allowed
+      call(
+        ['find_students_by_grade', { comparison: 'below', threshold: 60 }],
+        ['find_students_by_grade', { threshold: 60, comparison: 'below' }], // identical (different key order), same step
+        ['find_students_by_grade', { threshold: 90, comparison: 'above' }], // different args -> allowed
+      ),
       reply('Both groups are shown in the cards.'),
     ];
     const { client, promise } = chatWith(script, 'Compare below 60 and above 90');
     const out = await promise;
     assert.equal(out.results.length, 2, 'duplicate call must not produce a duplicate card');
-    const dupTurn = client.requests[2].contents.at(-1).parts[0].functionResponse;
-    assert.equal(dupTurn.response.error.code, 'DUPLICATE_TOOL_CALL');
+    const parts = client.requests[1].contents.at(-1).parts;
+    assert.equal(parts.length, 3, 'one functionResponse per functionCall');
+    assert.equal(parts[1].functionResponse.response.duplicateCall, true);
+    assert.deepEqual(parts[1].functionResponse.response.result, parts[0].functionResponse.response.result, 'the earlier result is returned, not an error');
   });
 
   it('omits tools on the final permitted round so Gemini can synthesize a text answer', async () => {

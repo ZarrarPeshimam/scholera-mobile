@@ -53,7 +53,7 @@ const toolResult = (client, requestIndex, partIndex = 0) => client.requests[requ
 
 // Turn 1 used by most tests: "Who has pending assignments?"
 async function pendingTurn() {
-  const question = 'Who has pending assignments?';
+  const question = 'Who has pending assignments? Show them in the Gradebook.';
   const { out } = await ask(
     [
       call(['find_students_by_assessment_status', { status: 'pending', assessmentType: 'assignment' }], ['propose_app_action', { actionType: 'filter_gradebook', fromLastResult: true }]),
@@ -91,7 +91,7 @@ describe('follow-up: pending assignments -> failing', () => {
         call(['find_students_by_grade', { threshold: 60, comparison: 'below', scope: 'previous_result' }]),
         reply('4 of those 21 students are failing.'),
       ],
-      'Which of them are failing?',
+      'Which of them are failing? Show them in the Gradebook.',
       prior,
     );
     assert.deepEqual(sorted(out.results[0].students.map((s) => s.id)), sorted(failingPendingIds));
@@ -141,7 +141,7 @@ describe('follow-up: "their details" and ambiguity', () => {
         call(['propose_app_action', { actionType: 'open_student', studentId: first }]),
         reply('There are 21 students in that result. Which one would you like to open?'),
       ],
-      'Their details?',
+      'Open their profile',
       prior,
     );
     assert.equal(toolResult(client, 1, 0).error.code, 'INVALID_ARGUMENT');
@@ -424,7 +424,7 @@ describe('Gradebook action matches the answer', () => {
         call(['find_students_by_grade', { threshold: 60, comparison: 'below', scope: 'previous_result' }], ['propose_app_action', { actionType: 'filter_gradebook', fromLastResult: true }]),
         reply('4 of those 21 students are failing. You can open them in the Gradebook.'),
       ],
-      'Which of them are failing?',
+      'Which of them are failing? Show them in the Gradebook.',
       prior,
     );
     assert.deepEqual(out.action.payload, { filter: 'work_status', status: 'pending', assessmentId: null, assessmentType: 'assignment', belowGrade: 60 });
@@ -441,7 +441,7 @@ describe('Gradebook action matches the answer', () => {
         call(['find_students_by_grade', { threshold: 60, comparison: 'below', scope: 'previous_result' }], ['propose_app_action', { actionType: 'filter_gradebook', filter: 'below_60' }]),
         reply('4 of those students are failing.'),
       ],
-      'Which of them are failing?',
+      'Which of them are failing? Show them in the Gradebook.',
       prior,
     );
     assert.equal(out.results[0].total, 4);
@@ -467,7 +467,7 @@ describe('Gradebook action matches the answer', () => {
         call(['propose_app_action', { actionType: 'filter_gradebook', filter: 'missing', assessmentId }]),
         reply('Those are in the card.'),
       ],
-      'Which of these are missing another assessment?',
+      'Which of these are missing another assessment? Show them in the Gradebook.',
       prior,
     );
     // pending + missing cannot be one Gradebook filter, and the explicit class-wide button would show another count

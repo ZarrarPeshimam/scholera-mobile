@@ -38,7 +38,8 @@ export function createGeminiClient({ apiKey, model, timeoutMs, fetch }) {
         maxOutputTokens: 1024,
         abortSignal: signal,
         ...(hasTools ? { tools: [{ functionDeclarations: tools }] } : {}),
-        ...(disableToolCalling || !hasTools ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
+        // mode NONE is only valid together with declared tools; a tool-less request cannot call functions anyway.
+        ...(hasTools && disableToolCalling ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
       };
       let response;
       try {

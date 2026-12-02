@@ -420,6 +420,122 @@ function getAssessmentSummary(args) {
   };
 }
 
+// ---- highest / lowest score on ONE assessment -----------------------------
+
+const fmtNumber = (n) => String(Math.round(n * 100) / 100);
+const ORDINAL = { 1: '', 2: 'second-', 3: 'third-', 4: 'fourth-', 5: 'fifth-', 6: 'sixth-', 7: 'seventh-', 8: 'eighth-', 9: 'ninth-', 10: 'tenth-' };
+
+function scoreText(result) {
+  const base = `${fmtNumber(result.score)}/${result.maxScore}`;
+  return result.status === 'late' ? `${base}, late (${fmtNumber(result.percentage)}% after the ${result.latePenaltyPercent}% penalty)` : base;
+}
+
+function joinNames(names) {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+// One deterministic sentence for the ranking. Used as the answer if the model cannot phrase one.
+function describeRanking({ assessment, order, level, rows, atLevel }) {
+  const adjective = `${ORDINAL[level] ?? `${level}th-`}${order}`;
+  const first = rows[0];
+  if (atLevel === 1) return `${first.name} had the ${adjective} score in ${assessment.name}: ${first.scoreText}.`;
+  const names = rows.slice(0, 3).map((r) => r.name);
+  const more = atLevel > names.length ? `, including ${joinNames(names)}` : ` (${joinNames(names)})`;
+  return `${atLevel} students tied for the ${adjective} score in ${assessment.name} with ${first.scoreText}${more}.`;
+}
+
+/**
+ * Highest / lowest assessment scores. Reads the already-graded results from the student service (the
+ * grading rules are NOT re-implemented). Ranks by the score as it counts toward the grade (late penalty
+ * applied), so the top value always equals get_assessment_summary's highestPercentage. Only graded and
+ * late work has a score: missing (not submitted) and pending (not graded) results are never ranked, they
+ * are only counted. Students with the same score share a rank; ranks are consecutive distinct scores.
+ */
+function rankStudentsByAssessmentScore(args, ctx) {
+  const assessment = resolveAssessment(args.assessment);
+  const order = requireEnum(args, 'order', ['highest', 'lowest'], { optional: true }) ?? 'highest';
+  const rank = requireInteger(args, 'rank', { min: 1, max: 10, optional: true });
+  const limit = requireInteger(args, 'limit', { min: 1, max: MAX_RESULTS, optional: true, fallback: 1 });
+  if (rank !== undefined && args.limit !== undefined && args.limit !== null) throw new ToolArgError('Use either \"rank\" (the nth highest/lowest score) or \"limit\" (the first N students), not both.');
+  // Unlike the other tools this one is never auto-scoped: \"the second-highest scorer\" is a whole-class question.
+  const scopeArg = requireEnum(args, 'scope', SCOPES, { optional: true });
+  const { scope, list, previous } = scopeArg === 'previous_result' ? resolveScope(args, ctx) : { scope: 'all', list: getAllGradedStudents(), previous: null };
+
+  const entries = list.map((s) => ({ s, r: s.results.find((x) => x.assessmentId === assessment.id) })).filter((e) => e.r);
+  const count = (status) => entries.filter((e) => e.r.status === status).length;
+  const scored = entries.filter((e) => (e.r.status === 'graded' || e.r.status === 'late') && Number.isFinite(e.r.score) && e.r.percentage !== null);
+  const direction = order === 'highest' ? -1 : 1;
+  scored.sort((a, b) => direction * (a.r.percentage - b.r.percentage) || a.s.name.localeCompare(b.s.name) || a.s.id - b.s.id);
+  const levels = [...new Set(scored.map((e) => e.r.percentage))];
+
+  const base = {
+    scope,
+    ...(previous ? { searchedWithin: { title: previous.title, students: list.length } } : {}),
+    assessment: { id: assessment.id, name: assessment.name, type: assessment.type, maxScore: assessment.maxScore },
+    order,
+    basis: 'Assessment score as counted toward the grade (a late penalty is applied). This is NOT the overall course grade.',
+    scoredCount: scored.length,
+    notScored: { missing: count('missing'), pending: count('pending') },
+    notScoredNote: 'Missing (not submitted) and pending (not graded yet) results have no score, so they are not ranked.',
+  };
+  if (scored.length === 0) {
+    return { data: { ...base, total: 0, returned: 0, students: [], note: `No student has a scored result for ${assessment.name} yet.` } };
+  }
+
+  let chosen;
+  if (rank !== undefined) {
+    if (rank > levels.length) throw new ToolArgError(`${assessment.name} only has ${levels.length} different ${levels.length === 1 ? 'score' : 'scores'}, so there is no rank ${rank}.`);
+    chosen = scored.filter((e) => e.r.percentage === levels[rank - 1]);
+  } else {
+    const cutoff = scored[Math.min(limit, scored.length) - 1].r.percentage;
+    chosen = scored.filter((e, i) => i < limit || e.r.percentage === cutoff); // never split a tie
+  }
+  const shown = chosen.slice(0, MAX_RESULTS);
+  const rows = shown.map(({ s, r }) => ({
+    studentId: s.id,
+    name: s.name,
+    rollNumber: s.rollNumber,
+    rank: levels.indexOf(r.percentage) + 1,
+    score: r.score,
+    maxScore: r.maxScore,
+    scoreText: scoreText(r),
+    percentage: r.percentage,
+    status: r.status,
+    ...(r.status === 'late' ? { daysLate: r.daysLate, latePenaltyPercent: r.latePenaltyPercent } : {}),
+  }));
+  const topLevel = rows[0].rank;
+  const atLevel = chosen.filter((e) => e.r.percentage === chosen[0].r.percentage).length;
+  const summary = describeRanking({ assessment, order, level: topLevel, rows, atLevel });
+
+  if (chosen.length === 1) ctx.resolved.add(chosen[0].s.id); // one clear match, like find_student_by_name
+  rememberResult(ctx, chosen.map((e) => e.s.id), null);
+
+  return {
+    data: {
+      ...base,
+      rank: rank ?? null,
+      total: chosen.length,
+      returned: rows.length,
+      truncated: chosen.length > rows.length,
+      tie: atLevel > 1,
+      tiedAtFirstRow: atLevel,
+      displayNote: displayNote(chosen.length, rows.length),
+      answerHint: atLevel > 1 ? `${atLevel} students share this score. Say they tied; name at most three; the rest are in the card.` : 'One student. Answer with their name and scoreText.',
+      suggestedAnswer: summary,
+      students: rows,
+    },
+    card: {
+      kind: 'students',
+      title: `${cap(order)} score: ${assessment.name}`.slice(0, 80),
+      total: chosen.length,
+      students: shown.map(({ s, r }) => ({ id: s.id, name: s.name, rollNumber: s.rollNumber, currentGrade: s.currentGrade, note: scoreText(r) })),
+    },
+    // A one-student factual answer needs no card, but the student is still remembered for follow-ups.
+    meta: { studentIds: chosen.map((e) => e.s.id), filter: null, showCard: chosen.length > 1, summary },
+  };
+}
+
 function proposeAppAction(args, ctx) {
   const action = buildAction(args, ctx);
   return {
@@ -455,14 +571,14 @@ export const TOOLS = {
     run: getClassSummary,
     declaration: {
       name: 'get_class_summary',
-      description: 'Class-level statistics: student count, class average, median, students below 60%, and missing/pending/late counts.',
+      description: 'Class-level statistics: student count, class average, median, students below 60%, and missing/pending/late counts. Only when the teacher asks for class statistics or a summary.',
     },
   },
   find_students_by_grade: {
     run: findStudentsByGrade,
     declaration: {
       name: 'find_students_by_grade',
-      description: 'List students whose current grade is below, above or equal to a percentage.',
+      description: 'List students whose CURRENT OVERALL COURSE GRADE (weighted across all assessments) is below, above or equal to a percentage. Also the way to count failing students (below 60%): use the returned total. NOT for scores on a single quiz or assignment: use rank_students_by_assessment_score for that.',
       parameters: {
         type: 'OBJECT',
         properties: {
@@ -494,11 +610,30 @@ export const TOOLS = {
       },
     },
   },
+  rank_students_by_assessment_score: {
+    run: rankStudentsByAssessmentScore,
+    declaration: {
+      name: 'rank_students_by_assessment_score',
+      description:
+        'Who scored highest or lowest on ONE assessment (a quiz, assignment or the midterm). Returns student names with their score (e.g. 10/10) in one call; ties are all returned. Use "rank" for the second-highest, third-lowest, etc. Missing and pending work has no score and is only counted. This is an assessment score, NOT the overall course grade.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          assessment: { type: 'STRING', description: ASSESSMENT_HELP },
+          order: { type: 'STRING', enum: ['highest', 'lowest'], description: 'Default highest.' },
+          rank: { type: 'INTEGER', description: 'nth highest/lowest distinct score (2 = second-highest). Students with that score are returned. Omit for the top.' },
+          limit: { type: 'INTEGER', description: 'Instead of rank: return the first N students (e.g. 3 for "top 3 scorers"). Default 1. Ties at the cut-off are included.' },
+          scope: SCOPE_PARAM,
+        },
+        required: ['assessment'],
+      },
+    },
+  },
   get_student_details: {
     run: getStudentDetails,
     declaration: {
       name: 'get_student_details',
-      description: 'Full detail for one student by numeric studentId (from find_student_by_name or another tool): grade, all 9 assessments, late days, missing and pending work.',
+      description: 'Full detail for ONE student by numeric studentId (from find_student_by_name or another tool): grade, all 9 assessments, late days, missing and pending work. Only for a student the teacher asked about; never call it for many students to compare or count.',
       parameters: { type: 'OBJECT', properties: { studentId: { type: 'INTEGER' } }, required: ['studentId'] },
     },
   },
@@ -526,7 +661,7 @@ export const TOOLS = {
     run: getAssessmentSummary,
     declaration: {
       name: 'get_assessment_summary',
-      description: 'Statistics for one assessment: graded, missing, pending and late counts and score statistics.',
+      description: 'Aggregate statistics for one assessment: graded, missing, pending and late counts, average, median, highest and lowest percentage. Contains NO student names: do not use it to find who scored highest or lowest.',
       parameters: { type: 'OBJECT', properties: { assessment: { type: 'STRING', description: ASSESSMENT_HELP } }, required: ['assessment'] },
     },
   },
@@ -535,7 +670,7 @@ export const TOOLS = {
     declaration: {
       name: 'propose_app_action',
       description:
-        'Offer the teacher a button that opens the Gradebook with a filter, or opens a student profile. This does NOT perform anything; the teacher must tap the button. Use it after looking up the data.',
+        'Offer the teacher a button that opens the Gradebook with a filter, or opens a student profile. This does NOT perform anything; the teacher must tap the button. Call it ONLY when the teacher asked to open a profile or see something in the Gradebook, after looking up the data.',
       parameters: {
         type: 'OBJECT',
         properties: {
