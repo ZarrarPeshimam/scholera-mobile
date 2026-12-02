@@ -35,6 +35,12 @@ A mobile-first course dashboard for professors, built with **React Native (Expo)
 - Loading, error and manual retry states.
 - Previously loaded data is preserved where applicable.
 
+## 🛠️ Mobile-First Design Decisions 
+
+Desktop dashboards can support complex graphs and detailed analytics. For mobile, I prioritised quick insights, compact statistics, student cards, and easy-to-use filters.
+
+Advanced visualizations and historical performance comparisons were left out to keep the experience readable and focused on a smaller screen.
+
 ## Technology Stack
 
 | Area | Technologies |
