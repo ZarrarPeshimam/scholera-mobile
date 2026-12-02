@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChatMessage, { TypingBubble } from '../components/assistant/ChatMessage';
 import Composer from '../components/assistant/Composer';
@@ -12,11 +12,9 @@ import { useCourse } from '../hooks/CourseProvider';
 import { useAssistantChat } from '../hooks/useAssistantChat';
 
 export default function AskClassScreen({ navigation }) {
-  const { course, assessmentsById } = useCourse();
+  const { course } = useCourse();
   const listRef = useRef(null);
-  const { messages, isSending, send, retry, clear, markActionOpened } = useAssistantChat({
-    knownAssessmentIds: course ? Object.keys(assessmentsById) : undefined,
-  });
+  const { messages, isSending, send, retry, clear, markActionOpened } = useAssistantChat();
 
   const subtitle = course ? `${course.code} · ${course.name}` : 'Class assistant';
 
@@ -36,6 +34,20 @@ export default function AskClassScreen({ navigation }) {
     },
     [navigation, markActionOpened],
   );
+
+  // New chat: forget the whole conversation (and what is sent as context). The chat is temporary and
+  // never stored, so a short confirmation guards against an accidental tap. react-native-web has no
+  // Alert, so the web build clears straight away.
+  const startNewChat = useCallback(() => {
+    if (Platform.OS === 'web') {
+      clear();
+      return;
+    }
+    Alert.alert('Start a new chat?', 'This clears the current conversation. The assistant will not remember it.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'New chat', style: 'destructive', onPress: clear },
+    ]);
+  }, [clear]);
 
   const renderItem = useCallback(
     ({ item }) => (
@@ -67,8 +79,8 @@ export default function AskClassScreen({ navigation }) {
             <ScreenHeader title="Ask Class" subtitle={subtitle} />
           </View>
           {messages.length > 0 ? (
-            <Pressable onPress={clear} accessibilityRole="button" accessibilityLabel="Clear chat" style={styles.clear}>
-              <Text style={styles.clearText}>Clear</Text>
+            <Pressable onPress={startNewChat} accessibilityRole="button" accessibilityLabel="Start new chat" style={styles.clear}>
+              <Text style={styles.clearText}>New chat</Text>
             </Pressable>
           ) : null}
         </View>

@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node src/index.js",
     "start:high-failure": "node src/index.js --high-failure",
-    "dev": "node --watch src/index.js",
+    "dev": "nodemon src/index.js",
     "test": "node --test",
     "test:integration": "node --test tests/assistant.integration.test.js"
   },
@@ -20,5 +20,8 @@
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
   }
 }

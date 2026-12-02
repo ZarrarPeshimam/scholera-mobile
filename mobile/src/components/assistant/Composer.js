@@ -15,6 +15,13 @@ export default function Composer({ onSend, busy }) {
     if (onSend(text)) setText('');
   };
 
+  const handleKeyPress = (e) => {
+    if (e?.nativeEvent?.key === 'Enter' && !e.nativeEvent.shiftKey) {
+      e.preventDefault?.();
+      submit();
+    }
+  };
+
   return (
     <View style={styles.wrap}>
       <View style={styles.row}>
@@ -27,7 +34,10 @@ export default function Composer({ onSend, busy }) {
           multiline
           maxLength={MAX_MESSAGE_LENGTH}
           accessibilityLabel="Question about this class"
-          returnKeyType="default"
+          returnKeyType="send"
+          submitBehavior="submit"
+          onSubmitEditing={submit}
+          onKeyPress={handleKeyPress}
         />
         <Button label="Send" onPress={submit} disabled={!canSend} accessibilityHint="Sends your question" style={styles.send} />
       </View>

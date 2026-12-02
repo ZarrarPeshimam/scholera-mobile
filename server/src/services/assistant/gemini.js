@@ -21,7 +21,7 @@ export function createGeminiClient({ apiKey, model, timeoutMs, fetch }) {
 
   return {
     async generate({ systemInstruction, contents, tools, signal, requestId }) {
-      // TEMP_DEBUG_LOGGING: remove after diagnosing 502 / empty-response issue
+      // TEMP_DEBUG_LOGGING
       console.log(
         `[gemini:start] ${JSON.stringify({
           requestId: requestId ?? null,
@@ -30,18 +30,22 @@ export function createGeminiClient({ apiKey, model, timeoutMs, fetch }) {
           toolCount: Array.isArray(tools) ? tools.length : 0,
         })}`,
       );
+      const hasTools = Array.isArray(tools) && tools.length > 0;
+      const config = {
+        systemInstruction,
+        temperature: 0.2,
+        maxOutputTokens: 1024,
+        abortSignal: signal,
+        ...(hasTools
+          ? { tools: [{ functionDeclarations: tools }] }
+          : { toolConfig: { functionCallingConfig: { mode: 'NONE' } } }),
+      };
       let response;
       try {
         response = await ai.models.generateContent({
           model,
           contents,
-          config: {
-            systemInstruction,
-            tools: [{ functionDeclarations: tools }],
-            temperature: 0.2,
-            maxOutputTokens: 1024,
-            abortSignal: signal,
-          },
+          config,
         });
       } catch (error) {
         throw mapGeminiError(error, signal);

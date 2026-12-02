@@ -4,7 +4,7 @@ import { createApp } from '../src/app.js';
 import { students as rawStudents } from '../src/data/students.js';
 import { getCourseOverview } from '../src/services/course.service.js';
 import { buildAction, sanitizeAction } from '../src/services/assistant/actions.js';
-import { MAX_MESSAGE_LENGTH, createAssistantService, parseChatRequest } from '../src/services/assistant/assistant.service.js';
+import { MAX_HISTORY_MESSAGES, MAX_MESSAGE_LENGTH, createAssistantService, parseChatRequest } from '../src/services/assistant/assistant.service.js';
 import { AssistantError } from '../src/services/assistant/errors.js';
 import { createGeminiClient, mapGeminiError, normalizeResponse } from '../src/services/assistant/gemini.js';
 import { DECLINE_MESSAGES, MAX_RESULTS, TOOL_DECLARATIONS, executeTool } from '../src/services/assistant/tools.js';
@@ -27,7 +27,7 @@ function fakeClient(script) {
   return {
     requests,
     async generate(request) {
-      requests.push(structuredClone({ contents: request.contents }));
+      requests.push(structuredClone({ contents: request.contents, tools: request.tools }));
       const next = script.shift();
       if (!next) throw new Error('script exhausted');
       if (next instanceof Error) throw next;
@@ -280,7 +280,7 @@ describe('assistant service (mocked Gemini)', () => {
 
   it('bounds the history it accepts', () => {
     const long = Array.from({ length: 50 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: `m${i}` }));
-    assert.ok(parseChatRequest({ message: 'x', history: long }).history.length <= 8);
+    assert.ok(parseChatRequest({ message: 'x', history: long }).history.length <= MAX_HISTORY_MESSAGES);
     assert.equal(parseChatRequest({ message: 'x', history: [{ role: 'user', text: 'y'.repeat(5000) }, { role: 'assistant', text: 'ok' }] }).history[0].parts[0].text.length, 1000);
   });
 
@@ -335,6 +335,37 @@ describe('assistant service (mocked Gemini)', () => {
     const client = fakeClient(script);
     await assert.rejects(createAssistantService({ client, maxToolRounds: 3 }).chat({ message: 'loop', history: [] }), (e) => e.code === 'ASSISTANT_TOO_MANY_STEPS');
     assert.equal(client.requests.length, 4);
+    assert.ok(client.requests[0].tools.length > 0);
+    assert.equal(client.requests[3].tools.length, 0, 'final round should not expose tools');
+  });
+
+  it('detects repeated identical tool calls without blocking different arguments', async () => {
+    const script = [
+      call(['find_students_by_grade', { comparison: 'below', threshold: 60 }]),
+      call(['find_students_by_grade', { threshold: 60, comparison: 'below' }]), // identical (different key order)
+      call(['find_students_by_grade', { threshold: 90, comparison: 'above' }]), // different args -> allowed
+      reply('Both groups are shown in the cards.'),
+    ];
+    const { client, promise } = chatWith(script, 'Compare below 60 and above 90');
+    const out = await promise;
+    assert.equal(out.results.length, 2, 'duplicate call must not produce a duplicate card');
+    const dupTurn = client.requests[2].contents.at(-1).parts[0].functionResponse;
+    assert.equal(dupTurn.response.error.code, 'DUPLICATE_TOOL_CALL');
+  });
+
+  it('omits tools on the final permitted round so Gemini can synthesize a text answer', async () => {
+    const script = [
+      call(['get_class_summary', {}]),
+      call(['find_students_by_grade', { threshold: 60, comparison: 'below' }]),
+      reply('Summary and at-risk students are in the cards.'),
+    ];
+    const client = fakeClient(script);
+    const out = await createAssistantService({ client, maxToolRounds: 2 }).chat({ message: 'Summary?', history: [] });
+    assert.equal(out.reply, 'Summary and at-risk students are in the cards.');
+    assert.equal(client.requests.length, 3);
+    assert.ok(client.requests[0].tools.length > 0);
+    assert.ok(client.requests[1].tools.length > 0);
+    assert.equal(client.requests[2].tools.length, 0);
   });
 
   it('fails clearly when no API key is configured', async () => {
@@ -435,6 +466,14 @@ describe('Gemini client request format (mocked transport)', () => {
         assert.ok(Object.keys(d.parameters.properties || {}).length > 0, `${d.name} must have non-empty properties`);
       }
     }
+
+    // When tools is empty (final synthesis round), `tools` is omitted from the request body.
+    await client.generate({
+      systemInstruction: 'Be helpful.',
+      contents: [{ role: 'user', parts: [{ text: 'summarize' }] }],
+      tools: [],
+    });
+    assert.equal(captured[1].body.tools, undefined);
   });
 });
 

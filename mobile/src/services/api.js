@@ -117,7 +117,7 @@ export async function getStudent(id, { signal } = {}) {
 export async function postAssistantChat({ message, history = [], signal }) {
   const res = await request('/api/assistant/chat', { method: 'POST', body: { message, history }, timeoutMs: 45000, signal });
   const data = res?.data;
-  // TEMP_DEBUG_LOGGING: remove after diagnosing 502 / empty-response issue
+  // TEMP_DEBUG_LOGGING
   console.log('[mobile:api:assistant]', {
     topLevelKeys: res && typeof res === 'object' ? Object.keys(res) : [],
     dataKeys: data && typeof data === 'object' ? Object.keys(data) : [],

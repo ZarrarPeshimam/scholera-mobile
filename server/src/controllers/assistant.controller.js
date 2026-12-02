@@ -4,7 +4,7 @@ import { parseChatRequest } from '../services/assistant/assistant.service.js';
 export function createAssistantController(assistantService) {
   return {
     async chat(req, res) {
-      // TEMP_DEBUG_LOGGING: remove after diagnosing 502 / empty-response issue
+      // TEMP_DEBUG_LOGGING
       const requestId = randomUUID().slice(0, 8);
       const bodyKeys = req.body && typeof req.body === 'object' ? Object.keys(req.body) : [];
       const rawMessageLen = typeof req.body?.message === 'string' ? req.body.message.length : null;
