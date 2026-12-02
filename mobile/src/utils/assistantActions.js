@@ -123,5 +123,13 @@ export function sanitizeContext(context) {
     if (typeof f.belowGrade === 'number' && Number.isFinite(f.belowGrade) && f.belowGrade >= 0 && f.belowGrade <= 100) clean.belowGrade = f.belowGrade;
     if (Object.keys(clean).length) filter = clean;
   }
-  return { studentIds, total: studentIds.length, title: text(context.title, 80, 'Previous result'), filter };
+  const out = { studentIds, total: studentIds.length, title: text(context.title, 80, 'Previous result'), filter };
+  // Optional fields the server uses to resolve follow-ups; passed on only when well formed (the server validates them again).
+  if (['ranking', 'list', 'detail'].includes(context.kind)) out.kind = context.kind;
+  if (typeof context.query === 'string' && context.query.trim()) out.query = context.query.trim().slice(0, 120);
+  if (typeof context.assessmentId === 'string' && ASSESSMENT_ID.test(context.assessmentId)) out.assessmentId = context.assessmentId;
+  if (out.assessmentId && (context.order === 'highest' || context.order === 'lowest')) out.order = context.order;
+  if (Number.isInteger(context.rank) && context.rank >= 1 && context.rank <= 10) out.rank = context.rank;
+  if (Number.isInteger(context.focusId) && studentIds.includes(context.focusId)) out.focusId = context.focusId;
+  return out;
 }

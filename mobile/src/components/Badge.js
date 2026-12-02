@@ -13,9 +13,9 @@ export default function Badge({ label, tone = 'neutral', style }) {
 
 const styles = StyleSheet.create({
   badge: {
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
     borderWidth: 1,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.sm + 2,
     paddingVertical: 2,
     alignSelf: 'flex-start',
   },

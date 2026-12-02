@@ -231,3 +231,60 @@ describe('sanitizeContext (ambiguity and safety)', () => {
     assert.equal(sanitizeContext({ studentIds: Array.from({ length: 500 }, (_, i) => i + 1) }).studentIds.length, 100);
   });
 });
+
+describe('structured context survives the app unchanged (follow-up resolution depends on it)', () => {
+  const ranking = { studentIds: [9, 18, 23, 24, 25, 26, 27, 35, 44], total: 9, title: 'Highest score: Quiz 1', filter: null, kind: 'ranking', query: 'Who scored highest in Quiz 1?', assessmentId: 'quiz-1', order: 'highest' };
+  const answer = { reply: '9 students tied for the highest score in Quiz 1 with 10/10.', results: [{ kind: 'students', title: ranking.title, total: 9, students: rows(9) }], action: null, context: ranking };
+
+  it('keeps kind, query, assessment, order and focus, and drops anything malformed', () => {
+    assert.deepEqual(sanitizeContext({ ...ranking, focusId: 18, rank: 2 }), { ...ranking, focusId: 18, rank: 2 });
+    const bad = sanitizeContext({ ...ranking, kind: 'evil', assessmentId: 'QUIZ 1', order: 'best', rank: 99, focusId: 12345, query: 5 });
+    assert.deepEqual(Object.keys(bad).sort(), ['filter', 'studentIds', 'title', 'total']);
+  });
+
+  it('the next question sends all nine students and the assessment, not just the visible card', async () => {
+    const { server, chat } = make([answer, { reply: 'All 9 students scored 10/10 on Quiz 1.', results: answer.results, context: ranking }]);
+    chat.send('Who scored highest in Quiz 1?');
+    await settle();
+    chat.send('What was their score?');
+    await settle();
+    const entry = server.calls[1].history.find((h) => h.role === 'assistant');
+    assert.deepEqual(entry.context, ranking);
+    assert.equal(entry.context.studentIds.length, 9);
+  });
+
+  it('a failed request does not remove or alter the previous successful context', async () => {
+    const calls = [];
+    const script = [answer, null, { reply: 'All 9 students scored 10/10 on Quiz 1.', results: answer.results, context: ranking }];
+    const session = createChatSession({
+      postChat: async ({ message, history }) => {
+        calls.push({ message, history: structuredClone(history) });
+        const next = script.shift();
+        if (next === null) throw Object.assign(new Error('down'), { retryable: true });
+        return next;
+      },
+      getKnownAssessmentIds: () => known,
+      log: silent,
+    });
+    session.send('Who scored highest in Quiz 1?');
+    await settle();
+    session.send('Who missed Quiz 5?'); // fails
+    await settle();
+    assert.equal(session.getState().messages.at(-1).failed, true);
+    session.send('What was their score?');
+    await settle();
+    const history = calls[2].history;
+    assert.deepEqual(history.find((h) => h.role === 'assistant').context, ranking, 'turn 3 still carries turn 1\'s context');
+    assert.ok(!history.some((h) => h.text === 'Who missed Quiz 5?'), 'the failed message is not sent');
+  });
+
+  it('New Chat drops the context: the next question has no history at all', async () => {
+    const { server, chat } = make([answer, { reply: 'Ok.', results: [] }]);
+    chat.send('Who scored highest in Quiz 1?');
+    await settle();
+    chat.clear();
+    chat.send('What was their score?');
+    await settle();
+    assert.deepEqual(server.calls[1].history, []);
+  });
+});

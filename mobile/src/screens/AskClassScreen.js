@@ -7,7 +7,7 @@ import SuggestedPrompts from '../components/assistant/SuggestedPrompts';
 import Card from '../components/Card';
 import ScreenHeader from '../components/ScreenHeader';
 import { SUGGESTED_PROMPTS } from '../constants/assistant';
-import { MIN_TOUCH, colors, spacing, type } from '../constants/theme';
+import { MIN_TOUCH, colors, radius, spacing, type } from '../constants/theme';
 import { useCourse } from '../hooks/CourseProvider';
 import { useAssistantChat } from '../hooks/useAssistantChat';
 
@@ -79,7 +79,12 @@ export default function AskClassScreen({ navigation }) {
             <ScreenHeader title="Ask Class" subtitle={subtitle} />
           </View>
           {messages.length > 0 ? (
-            <Pressable onPress={startNewChat} accessibilityRole="button" accessibilityLabel="Start new chat" style={styles.clear}>
+            <Pressable
+              onPress={startNewChat}
+              accessibilityRole="button"
+              accessibilityLabel="Start new chat"
+              style={({ pressed }) => [styles.clear, pressed && styles.clearPressed]}
+            >
               <Text style={styles.clearText}>New chat</Text>
             </Pressable>
           ) : null}
@@ -111,12 +116,13 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
   headerRow: { flexDirection: 'row', alignItems: 'center' },
-  clear: { minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, justifyContent: 'center', paddingHorizontal: spacing.lg },
-  clearText: { ...type.bodyStrong, color: colors.accent },
+  clear: { minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, justifyContent: 'center', paddingHorizontal: spacing.md, marginRight: spacing.lg, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.accentBorder, backgroundColor: colors.accentSoft },
+  clearPressed: { backgroundColor: colors.accentBorder },
+  clearText: { ...type.captionStrong, color: colors.accentPressed },
   listContent: { flexGrow: 1, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
   separator: { height: spacing.md },
   empty: { gap: spacing.md },
   emptyTitle: { ...type.heading },
   emptyBody: { ...type.body, color: colors.textMuted, marginTop: spacing.sm },
-  sectionLabel: { ...type.captionStrong, marginTop: spacing.sm },
+  sectionLabel: { ...type.eyebrow, marginTop: spacing.sm },
 });

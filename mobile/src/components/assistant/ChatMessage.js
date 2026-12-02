@@ -1,6 +1,6 @@
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Button from '../Button';
-import { colors, radius, spacing, tones, type } from '../../constants/theme';
+import { colors, radius, shadow, spacing, tones, type } from '../../constants/theme';
 import ActionCard from './ActionCard';
 import { showsActionStudent } from '../../utils/resultCards';
 import { StatsResultCard, StudentResultsCard } from './ResultCards';
@@ -11,6 +11,7 @@ export default function ChatMessage({ message, disabled, onRetry, onOpenStudent,
   if (message.role === 'user') {
     return (
       <View style={styles.userWrap}>
+        <Text style={styles.sender} importantForAccessibility="no">You</Text>
         <View style={styles.userBubble} accessible accessibilityLabel={`You: ${message.text}`}>
           <Text style={styles.userText}>{message.text}</Text>
         </View>
@@ -30,6 +31,7 @@ export default function ChatMessage({ message, disabled, onRetry, onOpenStudent,
 
   return (
     <View style={styles.assistantWrap}>
+      <Text style={styles.sender} importantForAccessibility="no">Scholera Assistant</Text>
       <View style={styles.assistantBubble} accessible accessibilityLabel={`Assistant: ${message.text}`}>
         <Text style={styles.assistantText}>{message.text}</Text>
       </View>
@@ -49,7 +51,7 @@ export default function ChatMessage({ message, disabled, onRetry, onOpenStudent,
 
 export function TypingBubble() {
   return (
-    <View style={styles.assistantWrap}>
+    <View style={[styles.assistantWrap, styles.typingWrap]}>
       <View style={[styles.assistantBubble, styles.typing]} accessibilityLiveRegion="polite" accessible accessibilityLabel="Assistant is checking the gradebook">
         <ActivityIndicator color={colors.accent} />
         <Text style={styles.typingText}>Checking the gradebook…</Text>
@@ -59,12 +61,14 @@ export function TypingBubble() {
 }
 
 const styles = StyleSheet.create({
-  userWrap: { alignItems: 'flex-end', gap: spacing.sm },
-  userBubble: { maxWidth: '85%', backgroundColor: colors.accent, borderRadius: radius.lg, borderBottomRightRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  userWrap: { alignItems: 'flex-end', gap: spacing.xs },
+  sender: { ...type.eyebrow, color: colors.textMuted, marginHorizontal: spacing.xs },
+  userBubble: { maxWidth: '85%', backgroundColor: colors.accent, borderRadius: radius.lg, borderTopRightRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.md - 2 },
   userText: { ...type.body, color: colors.onAccent },
   assistantWrap: { alignItems: 'stretch', gap: spacing.sm, maxWidth: '100%' },
-  assistantBubble: { alignSelf: 'flex-start', maxWidth: '92%', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, borderBottomLeftRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  assistantBubble: { alignSelf: 'flex-start', maxWidth: '94%', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, borderTopLeftRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.md - 2, ...shadow.card },
   assistantText: { ...type.body },
+  typingWrap: { marginTop: spacing.md },
   typing: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   typingText: { ...type.caption },
   error: { alignSelf: 'flex-end', maxWidth: '92%', backgroundColor: tones.danger.bg, borderColor: tones.danger.border, borderWidth: 1, borderRadius: radius.md, padding: spacing.md },

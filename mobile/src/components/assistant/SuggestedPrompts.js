@@ -22,8 +22,8 @@ export default function SuggestedPrompts({ prompts, onPick, disabled }) {
 
 const styles = StyleSheet.create({
   list: { gap: spacing.sm },
-  chip: { minHeight: MIN_TOUCH, justifyContent: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  pressed: { backgroundColor: colors.accentSoft },
+  chip: { minHeight: MIN_TOUCH, justifyContent: 'center', backgroundColor: colors.accentSoft, borderWidth: 1, borderColor: colors.accentBorder, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  pressed: { backgroundColor: colors.accentBorder },
   disabled: { opacity: 0.5 },
-  text: { ...type.body, color: colors.accent, fontWeight: '600' },
+  text: { ...type.body, color: colors.accentPressed, fontWeight: '600' },
 });

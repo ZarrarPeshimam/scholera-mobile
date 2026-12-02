@@ -47,7 +47,7 @@ export default function OverviewScreen() {
           <ErrorBanner message="Couldn't refresh. Showing the last data we loaded." onRetry={refresh} />
         ) : null}
 
-        <Card>
+        <Card style={styles.hero}>
           <Text style={styles.code}>{course.code}</Text>
           <Text style={type.title}>{course.name}</Text>
           <Text style={styles.meta}>{course.term}</Text>
@@ -173,9 +173,10 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   scroll: { paddingBottom: spacing.xxl, flexGrow: 1 },
   content: { paddingHorizontal: spacing.lg, gap: spacing.sm },
-  code: { ...type.captionStrong, color: colors.accent, marginBottom: 2 },
+  hero: { backgroundColor: colors.accentSoft, borderColor: colors.accentBorder },
+  code: { ...type.eyebrow, marginBottom: 2 },
   meta: { ...type.body, color: colors.textMuted, marginTop: 2 },
-  sectionTitle: { ...type.heading, marginTop: spacing.lg },
+  sectionTitle: { ...type.heading, marginTop: spacing.xl - spacing.sm },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   actions: { gap: spacing.sm, marginTop: spacing.sm },
   footnote: { ...type.caption, color: colors.textSubtle, marginTop: spacing.sm },

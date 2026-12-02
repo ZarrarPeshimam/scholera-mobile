@@ -1,10 +1,14 @@
 import { ASSESSMENT_TYPES, WORK_STATUSES, getAllGradedStudents } from '../student.service.js';
 import { assessments } from '../../data/course.js';
+import { assessmentName, scoreOf } from './scores.js';
 
 // Follow-up context.
 //
 // The app echoes back, for the assistant message it is following up on, a small `context`
-// object that THIS SERVER produced: { studentIds, total, title, filter }. It is the full set of
+// object that THIS SERVER produced: { studentIds, total, title, filter } plus, when they apply,
+// { kind, query, assessmentId, order, rank, focusId } (what was asked, which assessment, which
+// student the conversation has narrowed to). Scores and grades are NEVER stored in it: they are read
+// from the roster again whenever they are needed, so the context stays small and cannot carry invented data. It is the full set of
 // students the previous answer was about (not just the 10 shown in the card), so "how many of
 // these are failing?" can be answered against all 21 students.
 //
@@ -14,6 +18,8 @@ import { assessments } from '../../data/course.js';
 
 export const MAX_CONTEXT_STUDENTS = 100;
 const MAX_TITLE = 80;
+const MAX_QUERY = 120;
+const KINDS = ['ranking', 'list', 'detail'];
 const NOTE_STUDENTS = 10;
 
 // Words that make a message a reference to the previous answer ("them", "these", "the first one").
@@ -62,36 +68,57 @@ export function validateContext(raw) {
   }
   if (studentIds.length === 0) return null;
   const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, MAX_TITLE) : 'Previous result';
-  return { studentIds, total: studentIds.length, title, filter: sanitizeFilter(raw.filter) };
+  const out = { studentIds, total: studentIds.length, title, filter: sanitizeFilter(raw.filter) };
+  if (KINDS.includes(raw.kind)) out.kind = raw.kind;
+  if (typeof raw.query === 'string' && raw.query.trim()) out.query = raw.query.trim().slice(0, MAX_QUERY);
+  if (typeof raw.assessmentId === 'string' && assessmentIds.has(raw.assessmentId)) out.assessmentId = raw.assessmentId;
+  if (out.assessmentId && (raw.order === 'highest' || raw.order === 'lowest')) out.order = raw.order;
+  if (Number.isInteger(raw.rank) && raw.rank >= 1 && raw.rank <= 10) out.rank = raw.rank;
+  if (Number.isInteger(raw.focusId) && seen.has(raw.focusId)) out.focusId = raw.focusId;
+  return out;
 }
 
 /**
  * Builds the context to return with a response, from the student cards that survived selection.
  * Student cards that were NOT shown (superseded or dropped) are never part of the context.
  */
-export function buildContext(entries) {
+export function buildContext(entries, { message } = {}) {
   const withStudents = entries.filter((e) => e.card?.kind === 'students' && Array.isArray(e.meta?.studentIds) && e.meta.studentIds.length);
   if (withStudents.length === 0) return null;
   const ids = [...new Set(withStudents.flatMap((e) => e.meta.studentIds))].slice(0, MAX_CONTEXT_STUDENTS);
   const last = withStudents[withStudents.length - 1];
-  return {
+  const single = withStudents.length === 1;
+  const context = {
     studentIds: ids,
     total: ids.length,
-    title: withStudents.length === 1 ? last.card.title : withStudents.map((e) => e.card.title).join(' + ').slice(0, MAX_TITLE),
-    filter: withStudents.length === 1 ? last.meta.filter ?? null : null,
+    title: single ? last.card.title : withStudents.map((e) => e.card.title).join(' + ').slice(0, MAX_TITLE),
+    filter: single ? last.meta.filter ?? null : null,
+    kind: single ? last.meta.kind ?? (last.card.title === 'Student details' ? 'detail' : 'list') : 'list',
   };
+  const assessmentId = single ? last.meta.assessmentId ?? last.meta.filter?.assessmentId : undefined;
+  if (assessmentId && assessmentIds.has(assessmentId)) context.assessmentId = assessmentId;
+  if (single && context.assessmentId && last.meta.order) context.order = last.meta.order;
+  if (single && last.meta.rank) context.rank = last.meta.rank;
+  if (typeof message === 'string' && message.trim()) context.query = message.trim().slice(0, MAX_QUERY);
+  return context;
 }
 
 /** One server-generated line telling Gemini what "these/them/the first one" refers to. */
 export function describeContext(context) {
   if (!context) return '';
   const roster = rosterById();
+  const withScores = Boolean(context.assessmentId);
   const list = context.studentIds
     .slice(0, NOTE_STUDENTS)
-    .map((id, i) => `${i + 1}. ${roster.get(id).name} (${roster.get(id).rollNumber})`)
+    .map((id, i) => {
+      const s = roster.get(id);
+      return `${i + 1}. ${s.name} (${s.rollNumber})${withScores ? `: ${scoreOf(s, context.assessmentId).text}` : ''}`;
+    })
     .join('; ');
   const more = context.total > NOTE_STUDENTS ? `; and ${context.total - NOTE_STUDENTS} more` : '';
-  return `\n[Previous result: "${context.title}", ${context.total} ${context.total === 1 ? 'student' : 'students'}, in display order: ${list}${more}. To refer to them, use scope "previous_result" or get_previous_result_details.]`;
+  const about = withScores ? ` about ${assessmentName(context.assessmentId)}${context.order ? ` (${context.order} scores)` : ''}` : '';
+  const focus = context.focusId && roster.has(context.focusId) ? ` The conversation is currently about ${roster.get(context.focusId).name} only.` : '';
+  return `\n[Previous result: \"${context.title}\"${about}, ${context.total} ${context.total === 1 ? 'student' : 'students'}, in display order: ${list}${more}.${focus} \"Their/them/these\" means ALL of these students, never just the first; to refer to them, use scope \"previous_result\" or get_previous_result_details.]`;
 }
 
 /** Per-turn state shared by the tools. Never leaves the server. */

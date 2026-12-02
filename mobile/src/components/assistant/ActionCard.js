@@ -21,8 +21,8 @@ export default function ActionCard({ action, opened, onConfirm, compact = false 
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.accentSoft, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.md },
-  label: { ...type.bodyStrong },
-  summary: { ...type.caption, marginTop: 2 },
+  card: { backgroundColor: colors.accentSoft, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.accentBorder, padding: spacing.md },
+  label: { ...type.bodyStrong, color: colors.accentPressed },
+  summary: { ...type.caption, color: colors.textMuted, marginTop: 2 },
   button: { marginTop: spacing.md, alignSelf: 'flex-start' },
 });

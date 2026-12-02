@@ -1,12 +1,14 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { colors, radius, spacing, tones, type } from '../constants/theme';
+import { cardSurface, colors, spacing, tones, type } from '../constants/theme';
 
 // One headline number with a label and a short explanation. Tone colours the number only.
 export default function StatCard({ label, value, caption, tone = 'neutral', stacked = false }) {
   const color = tone === 'neutral' ? colors.text : tones[tone].fg;
+  // The tone also tints a left accent bar; the figure and caption carry the meaning in text.
+  const bar = tone === 'neutral' ? colors.accentBorder : tones[tone].border;
   return (
     <View
-      style={[styles.card, stacked ? styles.full : styles.half]}
+      style={[styles.card, { borderLeftColor: bar }, stacked ? styles.full : styles.half]}
       accessible
       accessibilityLabel={`${label}: ${value}${caption ? `. ${caption}` : ''}`}
     >
@@ -19,11 +21,9 @@ export default function StatCard({ label, value, caption, tone = 'neutral', stac
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...cardSurface,
     padding: spacing.md,
+    borderLeftWidth: 4,
   },
   half: { flexGrow: 1, flexBasis: '45%' },
   full: { flexBasis: '100%' },

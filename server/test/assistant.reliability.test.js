@@ -434,6 +434,7 @@ describe('app actions only when requested', () => {
       [call(['get_previous_result_details', {}], ['propose_app_action', { actionType: 'open_student', studentId: lowestOne[0] }]), reply('Here are their details.')],
       'Show me their details',
       [first],
+      { resolveFollowUps: false }, // the model-path guard; the resolver itself never proposes actions for this
     );
     assert.equal(out.action, null);
     assert.equal(toolResponses(client, 1)[1].response.error.code, 'NOT_REQUESTED');
@@ -442,6 +443,8 @@ describe('app actions only when requested', () => {
 });
 
 describe('follow-ups and history', () => {
+  const NO_GEMINI = []; // an empty script: any Gemini request would throw "script exhausted"
+
   it('lowest in Quiz 2 -> their score -> their details -> second-lowest -> open their profile', async () => {
     const lowestName = nameOf.get(lowestOne[0]);
     const secondName = nameOf.get(secondLowest[0]);
@@ -452,20 +455,17 @@ describe('follow-ups and history', () => {
     assert.deepEqual(t1.out.context.studentIds, lowestOne);
     assert.equal(t1.client.requests.length, 2);
 
-    // 2. "What was their score?" -> resolved from the previous result: exactly one lookup, scoped to that student
-    const t2 = await ask([call(['get_previous_result_details', {}]), reply(`${lowestName} scored it.`)], 'What was their score?', [t1]);
-    assert.equal(t2.client.requests.length, 2);
-    const detail = toolResponses(t2.client, 1)[0].response.result;
-    assert.equal(detail.studentId, lowestOne[0]);
-    const raw = rawStudents.find((s) => s.id === lowestOne[0]).results.find((r) => r.assessmentId === LOWEST_QUIZ);
-    assert.equal(detail.assessments.find((a) => a.assessmentId === LOWEST_QUIZ).score, raw.score);
+    // 2. "What was their score?" -> answered from the retained context: no Gemini request at all
+    const t2 = await ask(NO_GEMINI, 'What was their score?', [t1]);
+    assert.equal(t2.client.requests.length, 0);
+    assert.match(t2.out.reply, new RegExp(`^${lowestName} scored 8/10, late .* on Quiz 2\\.$`));
 
-    // 3. "Show me their details"
-    const t3 = await ask([call(['get_previous_result_details', {}]), reply('Here are their details.')], 'Show me their details', [t1, t2]);
+    // 3. "Show me their details" -> that one student
+    const t3 = await ask(NO_GEMINI, 'Show me their details', [t1, t2]);
     assert.equal(t3.out.results.length, 1);
     assert.equal(t3.out.results[0].students[0].id, lowestOne[0]);
 
-    // 4. "What about the second-lowest scorer?" -> a new ranking (rank 2), not limited to the previous student
+    // 4. "What about the second-lowest scorer?" is a NEW ranking (rank 2), for the model + the ranking tool
     const t4 = await ask(
       [call(['rank_students_by_assessment_score', { assessment: LOWEST_QUIZ, order: 'lowest', rank: 2 }]), reply(`${secondName} had the second-lowest score.`)],
       'What about the second-lowest scorer?',
@@ -475,27 +475,24 @@ describe('follow-ups and history', () => {
     assert.equal(toolResponses(t4.client, 1)[0].response.result.scope, 'all');
 
     // 5. "Open their profile" -> the app action targets the right student
-    const t5 = await ask(
-      [call(['propose_app_action', { actionType: 'open_student', studentId: secondLowest[0] }]), reply('You can open their profile with the button.')],
-      'Open their profile',
-      [t1, t2, t3, t4],
-    );
+    const t5 = await ask(NO_GEMINI, 'Open their profile', [t1, t2, t3, t4]);
     assert.equal(t5.out.action.type, 'OPEN_STUDENT');
     assert.equal(t5.out.action.payload.studentId, secondLowest[0]);
-    assert.equal(t5.client.requests.length, 2);
   });
 
-  it('after a tie, "show me their details" asks which student instead of picking one', async () => {
+  it('model path (resolver off): after a tie, "show me their details" asks which student instead of picking one', async () => {
     const t1 = await ask([call(['rank_students_by_assessment_score', { assessment: 'quiz-1' }]), reply('Nine students tied for the highest score in Quiz 1.')], 'Who scored highest in Quiz 1?');
     const first = t1.out.context.studentIds[0];
     const t2 = await ask(
       [call(['get_student_details', { studentId: first }], ['get_previous_result_details', {}]), reply('Several students tied. Which one would you like?')],
       'Show me their details',
       [t1],
+      { resolveFollowUps: false },
     );
     const [picked, list] = toolResponses(t2.client, 1);
     assert.equal(picked.response.error.code, 'INVALID_ARGUMENT');
     assert.equal(list.response.result.ambiguous, true);
+    assert.ok(list.response.result.students.every((s) => s.summary === '10/10'), 'the list carries each student\'s Quiz 1 score');
   });
 
   it('a person named in the validated previous result may be mentioned in the next answer', async () => {

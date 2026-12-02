@@ -7,6 +7,7 @@ import { buildAction } from './actions.js';
 import { resolveAssessment } from './assessments.js';
 import { MAX_CONTEXT_STUDENTS, createTurnContext, isAmbiguousReference } from './context.js';
 import { ToolArgError } from './errors.js';
+import { scoreOf, scoreText } from './scores.js';
 import { requireEnum, requireInteger, requireNumber, requireText } from './validate.js';
 
 // Every tool is a plain function over the EXISTING services (grades are never
@@ -188,7 +189,7 @@ function workNote(row, status, hasAssessment) {
   const names = row.work.map((w) => w.name);
   return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3} more` : names.join(', ');
 }
-const describeWorkNote = (student, filter) =>
+export const describeWorkNote = (student, filter) =>
   workNote({ work: describeWork(student, filter.status, filter.assessmentId, filter.assessmentType) }, filter.status, Boolean(filter.assessmentId));
 
 function statusTitle(status, assessment, assessmentType) {
@@ -322,7 +323,7 @@ function getPreviousResultDetails(args, ctx) {
 
   const rows = ids.slice(0, DEFAULT_RESULTS).map((id) => {
     const s = getStudentDetail(id);
-    return { id: s.id, name: s.name, rollNumber: s.rollNumber, currentGrade: s.currentGrade, note: countsNote(s) };
+    return { id: s.id, name: s.name, rollNumber: s.rollNumber, currentGrade: s.currentGrade, note: previous.assessmentId ? scoreOf(s, previous.assessmentId).text : countsNote(s) };
   });
   rememberResult(ctx, ids, previous.filter);
   return {
@@ -354,7 +355,10 @@ function findStudentByName(args, ctx) {
     return tokens.every((t) => haystack.includes(t));
   });
   const shown = found.slice(0, limit);
-  if (found.length === 1) ctx.resolved.add(found[0].id); // a single, unambiguous match is a clear choice
+  // A single, unambiguous match is a clear choice, UNLESS the teacher said "their/them" about a group and
+  // never named this student: then looking the name up must not turn a group into one student.
+  const groupReference = ctx.referring && ctx.previous && ctx.previous.studentIds.length > 1;
+  if (found.length === 1 && (ctx.named.has(found[0].id) || !groupReference)) ctx.resolved.add(found[0].id);
   if (found.length) rememberResult(ctx, found.map((s) => s.id), null);
 
   return {
@@ -422,13 +426,7 @@ function getAssessmentSummary(args) {
 
 // ---- highest / lowest score on ONE assessment -----------------------------
 
-const fmtNumber = (n) => String(Math.round(n * 100) / 100);
 const ORDINAL = { 1: '', 2: 'second-', 3: 'third-', 4: 'fourth-', 5: 'fifth-', 6: 'sixth-', 7: 'seventh-', 8: 'eighth-', 9: 'ninth-', 10: 'tenth-' };
-
-function scoreText(result) {
-  const base = `${fmtNumber(result.score)}/${result.maxScore}`;
-  return result.status === 'late' ? `${base}, late (${fmtNumber(result.percentage)}% after the ${result.latePenaltyPercent}% penalty)` : base;
-}
 
 function joinNames(names) {
   if (names.length <= 1) return names.join('');
@@ -532,7 +530,7 @@ function rankStudentsByAssessmentScore(args, ctx) {
       students: shown.map(({ s, r }) => ({ id: s.id, name: s.name, rollNumber: s.rollNumber, currentGrade: s.currentGrade, note: scoreText(r) })),
     },
     // A one-student factual answer needs no card, but the student is still remembered for follow-ups.
-    meta: { studentIds: chosen.map((e) => e.s.id), filter: null, showCard: chosen.length > 1, summary },
+    meta: { studentIds: chosen.map((e) => e.s.id), filter: null, showCard: chosen.length > 1, summary, kind: 'ranking', assessmentId: assessment.id, order, ...(rank !== undefined ? { rank } : {}) },
   };
 }
 

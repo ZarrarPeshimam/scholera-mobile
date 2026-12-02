@@ -4,7 +4,7 @@ import Badge from '../components/Badge';
 import Card from '../components/Card';
 import ErrorState from '../components/ErrorState';
 import StudentDetailLoading from '../components/StudentDetailLoading';
-import { colors, spacing, tones, type } from '../constants/theme';
+import { colors, radius, spacing, tones, type } from '../constants/theme';
 import { useLargeText } from '../hooks/useLargeText';
 import { useStudentDetail } from '../hooks/useStudentDetail';
 import { formatPercent, pluralize } from '../utils/format';
@@ -13,7 +13,11 @@ import { getRollNumber, gradeTone, isAtRisk } from '../utils/students';
 function SummaryTile({ label, value, tone, stacked }) {
   const color = tone === 'neutral' ? colors.text : tones[tone].fg;
   return (
-    <View style={[styles.tile, stacked && styles.tileFull]} accessible accessibilityLabel={`${label}: ${value}`}>
+    <View
+      style={[styles.tile, { borderTopColor: tone === 'neutral' ? colors.border : tones[tone].border }, stacked && styles.tileFull]}
+      accessible
+      accessibilityLabel={`${label}: ${value}`}
+    >
       <Text style={[styles.tileValue, { color }]}>{value}</Text>
       <Text style={styles.tileLabel}>{label}</Text>
     </View>
@@ -57,8 +61,8 @@ function Loaded({ student, stacked }) {
 
   return (
     <View style={styles.sections}>
-      <Card>
-        <Text style={type.captionStrong}>Overall grade</Text>
+      <Card style={styles.gradeCard}>
+        <Text style={type.eyebrow}>Overall grade</Text>
         <Text style={[styles.grade, { color: gradeColor }]}>{grade === null ? 'No grade yet' : formatPercent(grade, 2)}</Text>
         {atRisk ? <Badge label="At risk (below 60%)" tone="danger" /> : null}
         <Text style={styles.counted}>
@@ -135,6 +139,7 @@ const styles = StyleSheet.create({
   roll: { ...type.body, color: colors.textMuted, marginTop: 2 },
   email: { ...type.caption, color: colors.textSubtle, marginTop: 2 },
   sections: { gap: spacing.md },
+  gradeCard: { backgroundColor: colors.accentSoft, borderColor: colors.accentBorder },
   grade: { fontSize: 36, lineHeight: 44, fontWeight: '700', marginBottom: spacing.xs },
   counted: { ...type.bodyStrong, marginTop: spacing.sm },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
@@ -142,9 +147,10 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexBasis: '22%',
     backgroundColor: colors.card,
-    borderRadius: 10,
+    borderRadius: radius.md,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+    borderTopWidth: 4,
     padding: spacing.md,
   },
   tileFull: { flexBasis: '100%' },

@@ -57,7 +57,10 @@ async function request(path, { params, timeoutMs = 10000, signal, method = 'GET'
       if (error.name === 'AbortError') {
         throw new ApiError('The request took too long. Please try again.', { code: 'TIMEOUT', retryable: true });
       }
-      throw new ApiError(`Could not reach the server at ${API_BASE_URL}.`, { code: 'NETWORK_ERROR', retryable: true });
+      throw new ApiError(
+        `Could not reach the server at ${API_BASE_URL}. Make sure the backend is running, and if you are on a physical device, set EXPO_PUBLIC_API_URL to your computer's LAN IP.`,
+        { code: 'NETWORK_ERROR', retryable: true }
+      );
     } finally {
       clearTimeout(timer);
     }

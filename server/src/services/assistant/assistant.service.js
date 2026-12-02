@@ -4,6 +4,7 @@ import { buildAction, sanitizeAction } from './actions.js';
 import { buildContext, createTurnContext, describeContext, validateContext } from './context.js';
 import { resolveAssessment } from './assessments.js';
 import { AssistantError } from './errors.js';
+import { resolveFollowUp } from './followup.js';
 import { createGeminiClient, mapGeminiError } from './gemini.js';
 import { SYSTEM_PROMPT } from './prompt.js';
 import { TOOL_DECLARATIONS, executeTool } from './tools.js';
@@ -183,7 +184,7 @@ function finishTurn({ reply, message, executed, action, turn }) {
 
   // New students -> their context. A turn that only offered a button keeps the previous context,
   // so "show them in the Gradebook" followed by "which of them are failing?" still works.
-  let nextContext = buildContext(selected);
+  let nextContext = buildContext(selected, { message });
   if (!nextContext && finalAction && turn.previous) nextContext = turn.previous;
 
   return { reply, results, action: finalAction, refused: false, context: nextContext };
@@ -227,6 +228,8 @@ export function buildFallbackReply(executed) {
  * `client` is { generate({systemInstruction, contents, tools, disableToolCalling, signal}) } (the Gemini
  * adapter, or a fake in tests). Pass null when no API key is configured.
  *
+ * Follow-ups about the previous result are answered by followup.js without calling Gemini when they can be.
+ *
  * Tool loop guarantees (see also the tests):
  *  - at most `maxToolRounds` rounds with tools, MAX_TOOL_EXECUTIONS tool runs and MAX_CALLS_PER_ROUND calls per round;
  *  - every functionCall gets exactly one functionResponse, in order, in the very next user turn;
@@ -237,7 +240,7 @@ export function buildFallbackReply(executed) {
  *    executed. One more tool-less request is made with the collected results as plain text, and if that fails
  *    too, a reply is built from the results. The person gets an informative answer, never a bare 502.
  */
-export function createAssistantService({ client, maxToolRounds = config.gemini.maxToolRounds } = {}) {
+export function createAssistantService({ client, maxToolRounds = config.gemini.maxToolRounds, resolveFollowUps = true } = {}) {
   async function generate(request) {
     try {
       return await client.generate({ systemInstruction: SYSTEM_PROMPT, ...request });
@@ -250,6 +253,13 @@ export function createAssistantService({ client, maxToolRounds = config.gemini.m
   async function chat({ message, history, context = null, signal, requestId }) {
     if (!client) {
       throw new AssistantError(503, 'ASSISTANT_NOT_CONFIGURED', 'The assistant is not set up on the server yet (missing Gemini API key).');
+    }
+
+    // References to the previous answer ("their score", "the first student", "which of them are below 60%") are
+    // resolved by the server from the validated context, not guessed by the model. Null = not sure: ask Gemini.
+    if (resolveFollowUps) {
+      const direct = resolveFollowUp({ message, context });
+      if (direct) return direct;
     }
 
     const contents = [...history, { role: 'user', parts: [{ text: message }] }];

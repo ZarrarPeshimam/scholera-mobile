@@ -51,9 +51,9 @@ export default function Composer({ onSend, busy }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.background, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  wrap: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
-  input: { ...type.body, flex: 1, minHeight: MIN_TOUCH, maxHeight: 120, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  send: { paddingHorizontal: spacing.lg },
+  input: { ...type.body, flex: 1, minHeight: MIN_TOUCH, maxHeight: 120, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.lg, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  send: { paddingHorizontal: spacing.lg, borderRadius: radius.lg },
   counter: { ...type.caption, textAlign: 'right', marginTop: spacing.xs },
 });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Badge from '../Badge';
-import { MIN_TOUCH, colors, radius, spacing, tones, type } from '../../constants/theme';
+import { MIN_TOUCH, cardSurface, colors, radius, shadow, spacing, tones, type } from '../../constants/theme';
 import { useLargeText } from '../../hooks/useLargeText';
 import { formatPercent, pluralize } from '../../utils/format';
 import { describeShown, visibleRows } from '../../utils/resultCards';
@@ -84,15 +84,15 @@ export function StatsResultCard({ card }) {
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.md },
+  card: { ...cardSurface, ...shadow.card, padding: spacing.md },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.sm },
   title: { ...type.bodyStrong, flexShrink: 1 },
   shown: { ...type.caption, marginTop: spacing.xs },
   empty: { ...type.caption, paddingVertical: spacing.sm },
-  row: { minHeight: MIN_TOUCH, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
+  row: { minHeight: MIN_TOUCH, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm, paddingHorizontal: spacing.xs },
   rowStacked: { flexDirection: 'column', alignItems: 'stretch', gap: spacing.xs },
   rowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  pressed: { backgroundColor: colors.accentSoft },
+  pressed: { backgroundColor: colors.accentSoft, borderRadius: radius.sm },
   rowText: { flex: 1, flexShrink: 1 },
   name: { ...type.bodyStrong },
   meta: { ...type.caption },
@@ -101,9 +101,9 @@ const styles = StyleSheet.create({
   gradeBoxStacked: { alignItems: 'flex-start' },
   grade: { ...type.bodyStrong, fontVariant: ['tabular-nums'] },
   gradeCaption: { ...type.captionStrong },
-  link: { minHeight: MIN_TOUCH, justifyContent: 'center' },
+  link: { minHeight: MIN_TOUCH, justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   linkText: { ...type.bodyStrong, color: colors.accent },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
-  stat: { minWidth: 96, flexGrow: 1, flexBasis: '30%', backgroundColor: colors.background, borderRadius: radius.md, padding: spacing.sm },
+  stat: { minWidth: 96, flexGrow: 1, flexBasis: '30%', backgroundColor: colors.backgroundAlt, borderRadius: radius.md, padding: spacing.sm },
   statValue: { ...type.heading },
 });

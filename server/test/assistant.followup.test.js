@@ -46,7 +46,9 @@ async function ask(script, message, prior = []) {
     { role: 'user', text: question },
     { role: 'assistant', text: out.reply, ...(out.context ? { context: JSON.parse(JSON.stringify(out.context)) } : {}) },
   ]);
-  const out = await createAssistantService({ client }).chat(parseChatRequest({ message, history }));
+  // These tests exercise the MODEL path (the guards that still protect it), so the deterministic resolver is off;
+  // assistant.followups.test.js covers the resolver itself.
+  const out = await createAssistantService({ client, resolveFollowUps: false }).chat(parseChatRequest({ message, history }));
   return { out, client };
 }
 const toolResult = (client, requestIndex, partIndex = 0) => client.requests[requestIndex].contents.at(-1).parts[partIndex].functionResponse.response;

@@ -20,6 +20,7 @@ const theme = {
     card: colors.card,
     text: colors.text,
     border: colors.border,
+    notification: colors.accent,
   },
 };
 
@@ -33,6 +34,7 @@ function Tabs() {
         tabBarInactiveTintColor: colors.textMuted,
         tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
         tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
+        tabBarItemStyle: { paddingVertical: 2 },
       }}
     >
       <Tab.Screen
@@ -59,7 +61,7 @@ export default function RootNavigator() {
     <NavigationContainer theme={theme}>
       <Stack.Navigator
         screenOptions={{
-          headerStyle: { backgroundColor: colors.card },
+          headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.accent,
           headerTitleStyle: { color: colors.text, fontWeight: '700' },
           headerShadowVisible: false,

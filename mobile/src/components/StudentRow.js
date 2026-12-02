@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { MIN_TOUCH, colors, radius, spacing, tones, type } from '../constants/theme';
+import { MIN_TOUCH, cardSurface, colors, radius, shadow, spacing, tones, type } from '../constants/theme';
 import { formatPercent, pluralize } from '../utils/format';
 import { getRollNumber, gradeTone, isAtRisk, summarizeResults } from '../utils/students';
 import AssessmentRow from './AssessmentRow';
@@ -91,10 +91,8 @@ export default memo(StudentRow);
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    ...cardSurface,
+    ...shadow.card,
     marginHorizontal: spacing.lg,
     marginBottom: spacing.sm + 2,
     overflow: 'hidden',
@@ -106,10 +104,10 @@ const styles = StyleSheet.create({
   identity: { flex: 1, paddingRight: spacing.md },
   name: { ...type.heading, fontSize: 16, lineHeight: 22 },
   roll: { ...type.caption, color: colors.textSubtle, marginTop: 1 },
-  gradeBox: { alignItems: 'flex-end', maxWidth: '45%' },
-  gradeBoxStacked: { alignItems: 'flex-start', maxWidth: '100%', marginTop: spacing.sm },
-  grade: { fontSize: 20, lineHeight: 26, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  gradeCaption: { ...type.caption, color: colors.textSubtle },
+  gradeBox: { alignItems: 'flex-end', maxWidth: '45%', backgroundColor: colors.backgroundAlt, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xs + 2 },
+  gradeBoxStacked: { alignItems: 'flex-start', maxWidth: '100%', marginTop: spacing.sm, alignSelf: 'stretch' },
+  grade: { fontSize: 21, lineHeight: 27, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  gradeCaption: { fontSize: 12, lineHeight: 16, color: colors.textMuted },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: spacing.sm + 2 },
   partial: { ...type.caption, color: colors.textSubtle, marginTop: spacing.sm },
   toggle: {
@@ -120,6 +118,6 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
   },
-  toggleText: { ...type.captionStrong, color: colors.accent },
-  expanded: { paddingHorizontal: spacing.md, paddingBottom: spacing.xs, backgroundColor: '#FAFBFD' },
+  toggleText: { ...type.captionStrong, color: colors.accent, flexShrink: 1 },
+  expanded: { paddingHorizontal: spacing.md, paddingBottom: spacing.xs, backgroundColor: colors.backgroundAlt },
 });
