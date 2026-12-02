@@ -1,4 +1,5 @@
 import {
+  ASSESSMENT_TYPES,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE,
   WORK_STATUSES,
@@ -63,6 +64,12 @@ function parseQuery(query) {
     if (parsed.status === undefined) throw invalidParam('assessmentId', 'requires the "status" parameter');
     if (!isAssessmentId(query.assessmentId)) throw invalidParam('assessmentId', 'is not a known assessment id');
     parsed.assessmentId = query.assessmentId;
+  }
+  // Additive: ?status=pending&assessmentType=assignment ("pending assignments").
+  if (query.assessmentType !== undefined) {
+    if (parsed.status === undefined) throw invalidParam('assessmentType', 'requires the "status" parameter');
+    if (!ASSESSMENT_TYPES.includes(query.assessmentType)) throw invalidParam('assessmentType', `must be one of ${ASSESSMENT_TYPES.join(', ')}`);
+    parsed.assessmentType = query.assessmentType;
   }
 
   return parsed;

@@ -99,9 +99,9 @@ export async function getCourse({ signal } = {}) {
 // One page of students: { data, pagination, filters }. The server caps `limit` at 20.
 // `hasMissing` / `hasPending` (pass true to enable) filter to students with that kind of work.
 // `status` (missing | pending | late) with an optional `assessmentId` filters to one kind of work.
-export function getStudents({ page = 1, limit = 20, search, belowGrade, hasMissing, hasPending, status, assessmentId, signal } = {}) {
+export function getStudents({ page = 1, limit = 20, search, belowGrade, hasMissing, hasPending, status, assessmentId, assessmentType, signal } = {}) {
   return request('/api/students', {
-    params: { page, limit, search, belowGrade, hasMissing: hasMissing || undefined, hasPending: hasPending || undefined, status, assessmentId },
+    params: { page, limit, search, belowGrade, hasMissing: hasMissing || undefined, hasPending: hasPending || undefined, status, assessmentId, assessmentType },
     signal,
   });
 }
@@ -111,7 +111,8 @@ export async function getStudent(id, { signal } = {}) {
   return (await request(`/api/students/${id}`, { timeoutMs: 20000, signal })).data;
 }
 
-// Ask the class assistant. `history` is a short list of { role: 'user' | 'assistant', text }.
+// Ask the class assistant. `history` is a short list of { role: 'user' | 'assistant', text, context? }
+// (`context` is the server-made description of the students an earlier answer was about).
 // Returns { reply, results, action, refused }; the caller must validate `action` before using it.
 // Generous timeout: the server may call Gemini several times for one question.
 export async function postAssistantChat({ message, history = [], signal }) {

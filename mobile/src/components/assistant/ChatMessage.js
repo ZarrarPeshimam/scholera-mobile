@@ -2,6 +2,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import Button from '../Button';
 import { colors, radius, spacing, tones, type } from '../../constants/theme';
 import ActionCard from './ActionCard';
+import { showsActionStudent } from '../../utils/resultCards';
 import { StatsResultCard, StudentResultsCard } from './ResultCards';
 
 // One turn. User messages are right-aligned accent bubbles; assistant messages are white
@@ -39,7 +40,9 @@ export default function ChatMessage({ message, disabled, onRetry, onOpenStudent,
           <StatsResultCard key={index} card={card} />
         ),
       )}
-      {message.action ? <ActionCard action={message.action} opened={message.actionOpened} onConfirm={() => onConfirmAction(message)} /> : null}
+      {message.action ? (
+        <ActionCard action={message.action} opened={message.actionOpened} compact={showsActionStudent(message)} onConfirm={() => onConfirmAction(message)} />
+      ) : null}
     </View>
   );
 }

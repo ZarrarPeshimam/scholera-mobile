@@ -19,7 +19,9 @@ const INITIAL = {
 //  - A new search/filter resets the list and cancels anything in flight.
 //  - loadMore() ignores calls while a request is running, so duplicate pages can't be requested.
 //  - Failed refreshes / page loads never throw away rows that are already loaded.
-// `workFilter` ({ status, assessmentId|null }) is the optional assistant filter, e.g. missing + quiz-5.
+// `workFilter` ({ status, assessmentId|null, assessmentType?, belowGrade? }) is the optional assistant filter,
+// e.g. missing + quiz-5, or pending + any assignment + below 60%. It is sent to the API as-is, so the
+// Gradebook shows exactly the students the assistant described.
 export function useGradebook({ search, filterKey, workFilter = null }) {
   const [state, setState] = useState(INITIAL);
 
@@ -27,7 +29,7 @@ export function useGradebook({ search, filterKey, workFilter = null }) {
   stateRef.current = state;
   const queryRef = useRef({ search, filterKey, workFilter });
   queryRef.current = { search, filterKey, workFilter };
-  const workKey = workFilter ? `${workFilter.status}|${workFilter.assessmentId ?? ''}` : '';
+  const workKey = workFilter ? `${workFilter.status}|${workFilter.assessmentId ?? ''}|${workFilter.assessmentType ?? ''}|${workFilter.belowGrade ?? ''}` : '';
   const generation = useRef(0); // bumped whenever the list is reset/refreshed; late responses are dropped
   const abortRef = useRef(null);
   const loadingMoreRef = useRef(false); // synchronous guard (state updates are async)
@@ -39,7 +41,14 @@ export function useGradebook({ search, filterKey, workFilter = null }) {
       limit: PAGE_SIZE,
       search: q || undefined,
       ...FILTER_BY_KEY[key].params,
-      ...(work ? { status: work.status, assessmentId: work.assessmentId || undefined } : {}),
+      ...(work
+        ? {
+            status: work.status,
+            assessmentId: work.assessmentId || undefined,
+            assessmentType: work.assessmentType || undefined,
+            ...(work.belowGrade !== null && work.belowGrade !== undefined ? { belowGrade: work.belowGrade } : {}),
+          }
+        : {}),
       signal,
     });
   }, []);

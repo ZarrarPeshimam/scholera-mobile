@@ -11,6 +11,7 @@ const assessmentsById = new Map(assessments.map((a) => [a.id, a]));
 
 // Work statuses that can be filtered on (graded work is never "filtered for").
 export const WORK_STATUSES = Object.freeze([RESULT_STATUS.MISSING, RESULT_STATUS.PENDING, RESULT_STATUS.LATE]);
+export const ASSESSMENT_TYPES = Object.freeze(['quiz', 'assignment', 'midterm']);
 export const isAssessmentId = (id) => typeof id === 'string' && assessmentsById.has(id);
 
 // Grades are calculated once at startup; the fake data never changes.
@@ -60,6 +61,7 @@ export function listStudents({
   hasPending,
   status,
   assessmentId,
+  assessmentType,
 } = {}) {
   let matches = students;
 
@@ -78,7 +80,8 @@ export function listStudents({
   if (hasPending) matches = matches.filter((s) => s.results.some((r) => r.status === RESULT_STATUS.PENDING));
 
   // Phase 3 addition: one status, optionally on one assessment (e.g. missing + quiz-5).
-  if (status) matches = filterByWorkStatus(matches, { status, assessmentId });
+  // Additive: one kind of assessment (e.g. pending + assignment). Needs `status`, like assessmentId.
+  if (status) matches = filterByWorkStatus(matches, { status, assessmentId, assessmentType });
 
   const total = matches.length;
   const totalPages = Math.ceil(total / limit);
@@ -101,6 +104,7 @@ export function listStudents({
       hasPending: hasPending ?? null,
       status: status ?? null,
       assessmentId: assessmentId ?? null,
+      assessmentType: assessmentType ?? null,
     },
   };
 }

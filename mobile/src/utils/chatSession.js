@@ -1,5 +1,5 @@
 import { MAX_HISTORY_MESSAGES, MAX_MESSAGE_LENGTH } from '../constants/assistant.js';
-import { sanitizeResults, validateAssistantAction } from './assistantActions.js';
+import { sanitizeContext, sanitizeResults, validateAssistantAction } from './assistantActions.js';
 import { buildHistory } from './chatHistory.js';
 
 // The session-based Ask Class conversation, kept outside any screen so it survives navigation.
@@ -54,6 +54,7 @@ export function createChatSession({ postChat, getKnownAssessmentIds = () => unde
           text: data.reply.trim(),
           results: sanitizeResults(data.results),
           action: validateAssistantAction(data.action, getKnownAssessmentIds()),
+          context: sanitizeContext(data.context), // who this answer was about, for the next follow-up
           actionOpened: false,
         },
       ]);

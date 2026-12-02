@@ -10,7 +10,7 @@ import LoadingState from '../components/LoadingState';
 import ScreenHeader from '../components/ScreenHeader';
 import SearchBar from '../components/SearchBar';
 import StudentRow from '../components/StudentRow';
-import { FILTER_BY_KEY, GRADEBOOK_FILTERS, SEARCH_DEBOUNCE_MS, WORK_STATUS_KEYS } from '../constants/gradebook';
+import { ASSESSMENT_TYPE_KEYS, FILTER_BY_KEY, GRADEBOOK_FILTERS, SEARCH_DEBOUNCE_MS, WORK_STATUS_KEYS } from '../constants/gradebook';
 import { MIN_TOUCH, colors, radius, spacing, tones, type } from '../constants/theme';
 import { useCourse } from '../hooks/CourseProvider';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
@@ -33,9 +33,16 @@ export default function GradebookScreen({ navigation, route }) {
   // Ask Class can also ask for one kind of work (missing / pending / late), optionally on one assessment.
   const requestedStatus = route.params?.status;
   const requestedAssessmentId = route.params?.assessmentId;
+  const requestedAssessmentType = route.params?.assessmentType;
+  const requestedBelowGrade = route.params?.belowGrade;
   useEffect(() => {
     if (requestedStatus && WORK_STATUS_KEYS.includes(requestedStatus)) {
-      setWorkFilter({ status: requestedStatus, assessmentId: requestedAssessmentId || null });
+      setWorkFilter({
+        status: requestedStatus,
+        assessmentId: requestedAssessmentId || null,
+        assessmentType: ASSESSMENT_TYPE_KEYS.includes(requestedAssessmentType) ? requestedAssessmentType : null,
+        belowGrade: Number.isFinite(requestedBelowGrade) && requestedBelowGrade >= 0 && requestedBelowGrade <= 100 ? requestedBelowGrade : null,
+      });
       setFilterKey('all');
       setSearchText('');
     } else if (requestedFilter && FILTER_BY_KEY[requestedFilter]) {
@@ -43,7 +50,7 @@ export default function GradebookScreen({ navigation, route }) {
       setFilterKey(requestedFilter);
       setSearchText('');
     }
-  }, [requestedFilter, requestedStatus, requestedAssessmentId, requestNonce]);
+  }, [requestedFilter, requestedStatus, requestedAssessmentId, requestedAssessmentType, requestedBelowGrade, requestNonce]);
 
   const search = useDebouncedValue(searchText.trim(), SEARCH_DEBOUNCE_MS);
   const { status, items, pagination, error, isRefreshing, refreshError, isLoadingMore, loadMoreError, retry, refresh, loadMore } =
@@ -86,7 +93,15 @@ export default function GradebookScreen({ navigation, route }) {
   };
 
   const workFilterLabel = workFilter
-    ? `${workFilter.assessmentId ? (assessmentsById[workFilter.assessmentId]?.name ?? prettifyAssessmentId(workFilter.assessmentId)) : 'Any assessment'} · ${getStatusMeta(workFilter.status).label}`
+    ? [
+        workFilter.assessmentId
+          ? (assessmentsById[workFilter.assessmentId]?.name ?? prettifyAssessmentId(workFilter.assessmentId))
+          : workFilter.assessmentType
+            ? `Any ${workFilter.assessmentType}`
+            : 'Any assessment',
+        getStatusMeta(workFilter.status).label,
+        ...(workFilter.belowGrade !== null && workFilter.belowGrade !== undefined ? [`Below ${workFilter.belowGrade}%`] : []),
+      ].join(' · ')
     : null;
 
   const filtering = filterKey !== 'all' || workFilter !== null || searchText.trim() !== '';

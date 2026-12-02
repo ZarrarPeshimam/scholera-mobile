@@ -20,7 +20,7 @@ export function createGeminiClient({ apiKey, model, timeoutMs, fetch }) {
   });
 
   return {
-    async generate({ systemInstruction, contents, tools, signal, requestId }) {
+    async generate({ systemInstruction, contents, tools, disableToolCalling = false, signal, requestId }) {
       // TEMP_DEBUG_LOGGING
       console.log(
         `[gemini:start] ${JSON.stringify({
@@ -28,6 +28,7 @@ export function createGeminiClient({ apiKey, model, timeoutMs, fetch }) {
           model,
           contentsCount: Array.isArray(contents) ? contents.length : 0,
           toolCount: Array.isArray(tools) ? tools.length : 0,
+          disableToolCalling,
         })}`,
       );
       const hasTools = Array.isArray(tools) && tools.length > 0;
@@ -36,9 +37,8 @@ export function createGeminiClient({ apiKey, model, timeoutMs, fetch }) {
         temperature: 0.2,
         maxOutputTokens: 1024,
         abortSignal: signal,
-        ...(hasTools
-          ? { tools: [{ functionDeclarations: tools }] }
-          : { toolConfig: { functionCallingConfig: { mode: 'NONE' } } }),
+        ...(hasTools ? { tools: [{ functionDeclarations: tools }] } : {}),
+        ...(disableToolCalling || !hasTools ? { toolConfig: { functionCallingConfig: { mode: 'NONE' } } } : {}),
       };
       let response;
       try {

@@ -22,7 +22,7 @@ export function createAssistantController(assistantService) {
       );
 
       try {
-        const { message, history } = parseChatRequest(req.body);
+        const { message, history, context } = parseChatRequest(req.body);
 
         // Stop paying for a Gemini call nobody is waiting for (app cancelled / went away).
         const controller = new AbortController();
@@ -30,7 +30,7 @@ export function createAssistantController(assistantService) {
           if (!res.writableFinished) controller.abort();
         });
 
-        const data = await assistantService.chat({ message, history, signal: controller.signal, requestId });
+        const data = await assistantService.chat({ message, history, context, signal: controller.signal, requestId });
         if (!controller.signal.aborted) {
           // TEMP_DEBUG_LOGGING
           console.log(

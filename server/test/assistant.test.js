@@ -27,7 +27,7 @@ function fakeClient(script) {
   return {
     requests,
     async generate(request) {
-      requests.push(structuredClone({ contents: request.contents, tools: request.tools }));
+      requests.push(structuredClone({ contents: request.contents, tools: request.tools, disableToolCalling: Boolean(request.disableToolCalling) }));
       const next = script.shift();
       if (!next) throw new Error('script exhausted');
       if (next instanceof Error) throw next;
@@ -336,7 +336,8 @@ describe('assistant service (mocked Gemini)', () => {
     await assert.rejects(createAssistantService({ client, maxToolRounds: 3 }).chat({ message: 'loop', history: [] }), (e) => e.code === 'ASSISTANT_TOO_MANY_STEPS');
     assert.equal(client.requests.length, 4);
     assert.ok(client.requests[0].tools.length > 0);
-    assert.equal(client.requests[3].tools.length, 0, 'final round should not expose tools');
+    assert.equal(client.requests[0].disableToolCalling, false);
+    assert.equal(client.requests[3].disableToolCalling, true, 'final round should disable tool calling');
   });
 
   it('detects repeated identical tool calls without blocking different arguments', async () => {
@@ -363,9 +364,36 @@ describe('assistant service (mocked Gemini)', () => {
     const out = await createAssistantService({ client, maxToolRounds: 2 }).chat({ message: 'Summary?', history: [] });
     assert.equal(out.reply, 'Summary and at-risk students are in the cards.');
     assert.equal(client.requests.length, 3);
-    assert.ok(client.requests[0].tools.length > 0);
-    assert.ok(client.requests[1].tools.length > 0);
-    assert.equal(client.requests[2].tools.length, 0);
+    assert.equal(client.requests[0].disableToolCalling, false);
+    assert.equal(client.requests[1].disableToolCalling, false);
+    assert.equal(client.requests[2].disableToolCalling, true);
+  });
+
+  it('drops unrelated exploratory summary/grade-filter cards when answering about a named student on an assessment', async () => {
+    const targetStudent = rawStudents[0];
+    const script = [
+      call(['get_assessment_summary', { assessment: 'quiz-1' }]),
+      call(['find_students_by_grade', { threshold: 90, comparison: 'above' }]),
+      call(['get_student_details', { studentId: targetStudent.id }]),
+      reply(`${targetStudent.name} scored highest on Quiz 1.`),
+    ];
+    const out = await chatWith(script, 'Who scored the highest in Quiz 1?').promise;
+    assert.equal(out.results.length, 1);
+    assert.equal(out.results[0].title, 'Student details');
+    assert.equal(out.results[0].students[0].id, targetStudent.id);
+  });
+
+  it('deduplicates redundant Student found and Student details cards for the same student', async () => {
+    const targetStudent = rawStudents[0];
+    const script = [
+      call(['find_student_by_name', { name: targetStudent.name }]),
+      call(['get_student_details', { studentId: targetStudent.id }]),
+      reply(`${targetStudent.name} has all details shown below.`),
+    ];
+    const out = await chatWith(script, 'Can you show me their details?').promise;
+    assert.equal(out.results.length, 1);
+    assert.equal(out.results[0].title, 'Student details');
+    assert.equal(out.results[0].students[0].id, targetStudent.id);
   });
 
   it('fails clearly when no API key is configured', async () => {
@@ -495,11 +523,11 @@ describe('POST /api/assistant/chat', () => {
   });
   after(() => new Promise((resolve) => server.close(resolve)));
 
-  it('answers with { data: { reply, results, action, refused } }', async () => {
+  it('answers with { data: { reply, results, action, refused, context } }', async () => {
     script = [call(['get_class_summary', {}]), reply('The class average is shown in the card.')];
     const { status, body } = await post({ message: 'What is the class average?', history: [] });
     assert.equal(status, 200);
-    assert.deepEqual(Object.keys(body.data).sort(), ['action', 'refused', 'reply', 'results']);
+    assert.deepEqual(Object.keys(body.data).sort(), ['action', 'context', 'refused', 'reply', 'results']);
     assert.equal(body.data.results[0].items[1].value, `${getCourseOverview().stats.averageGrade}%`);
   });
 

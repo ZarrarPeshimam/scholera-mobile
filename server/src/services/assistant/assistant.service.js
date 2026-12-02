@@ -1,6 +1,7 @@
 import { config } from '../../config.js';
 import { getAllGradedStudents } from '../student.service.js';
-import { sanitizeAction } from './actions.js';
+import { buildAction, sanitizeAction } from './actions.js';
+import { buildContext, createTurnContext, describeContext, validateContext } from './context.js';
 import { AssistantError } from './errors.js';
 import { createGeminiClient, mapGeminiError } from './gemini.js';
 import { SYSTEM_PROMPT } from './prompt.js';
@@ -15,7 +16,12 @@ const MAX_REPLY_LENGTH = 2000;
 
 const badRequest = (message) => new AssistantError(400, 'INVALID_REQUEST', message);
 
-/** Validates the request body. History is untrusted: text only, bounded, normalised. */
+/**
+ * Validates the request body. History is untrusted: text only, bounded, normalised.
+ * An assistant entry may carry the `context` this server returned with that answer (the full set
+ * of students it was about). It is re-validated against the roster, and only the context of the
+ * immediately preceding answer is used.
+ */
 export function parseChatRequest(body) {
   const message = typeof body?.message === 'string' ? body.message.trim() : '';
   if (!message) throw badRequest('Type a question first.');
@@ -25,11 +31,13 @@ export function parseChatRequest(body) {
   if (!Array.isArray(rawHistory)) throw badRequest('"history" must be a list.');
 
   const turns = [];
+  let context = null;
   for (const item of rawHistory.slice(-MAX_HISTORY_MESSAGES)) {
     if (!item || (item.role !== 'user' && item.role !== 'assistant') || typeof item.text !== 'string') continue;
     const text = item.text.trim().slice(0, MAX_HISTORY_TEXT);
     if (!text) continue;
     const role = item.role === 'user' ? 'user' : 'model';
+    if (role === 'model') context = validateContext(item.context); // the latest answer decides; none means none
     const last = turns[turns.length - 1];
     if (last && last.role === role && last.parts[0].text.split('\n').pop() === text) continue; // exact repeat of the previous entry
     if (last && last.role === role) last.parts[0].text += `\n${text}`;
@@ -38,7 +46,13 @@ export function parseChatRequest(body) {
   while (turns.length && turns[0].role !== 'user') turns.shift();
   if (turns.length && turns[turns.length - 1].role === 'user') turns.pop(); // new message follows; keep roles alternating
 
-  return { message, history: turns };
+  // The context only makes sense after an answer, and is described to Gemini by the SERVER (from
+  // roster data), never by text the client wrote.
+  const lastTurn = turns[turns.length - 1];
+  if (!lastTurn || lastTurn.role !== 'model') context = null;
+  else if (context) lastTurn.parts[0].text += describeContext(context);
+
+  return { message, history: turns, context };
 }
 
 // Names of roster students that appear in `text`.
@@ -55,59 +69,93 @@ function stableArgsKey(value) {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableArgsKey(value[k])}`).join(',')}}`;
 }
 
-function selectRelevantCards({ message, reply, executedCards }) {
-  if (executedCards.length <= 1) return executedCards.map((e) => e.card).slice(0, MAX_CARDS);
+const ASKS_FOR_STATS = /\b(summary|summarize|summarise|average|mean|median|stats|statistics|overview|class performance)\b/i;
+const isDetailCard = (e) => e.card?.kind === 'students' && e.card.title === 'Student details';
+const idsOf = (e) => (e.meta?.studentIds?.length ? e.meta.studentIds : e.card.students.map((s) => s.id));
 
-  const lowerMsg = message.toLowerCase();
-  const asksAboutSpecificAssessment = /\b(quiz\s*-?\s*\d|assignment\s*-?\s*\d|midterm)\b/i.test(lowerMsg);
-  const asksForSummaryOrStats = /\b(summary|summarize|summarise|average|mean|median|stats|statistics|overview|how many)\b/i.test(lowerMsg);
-  const replyNames = new Set(namesIn(reply).map((n) => n.toLowerCase()));
+/**
+ * Decides which result cards the person sees. The model may call several tools to reach an answer;
+ * the exploratory ones must not become cards. Rules (in order):
+ *  1. Student detail cards answer "tell me about X": they are the only student cards shown.
+ *  2. Otherwise lists that share students are collapsed into ONE card, the narrower refinement ("of these,
+ *     who is failing") or else the later list, so the same student never appears in two cards.
+ *     Disjoint lists (e.g. "compare below 60 and above 90") are all kept.
+ *  3. Stats cards only when the person asked for a summary/statistics, or nothing else was shown.
+ * Returns the selected executed entries, in the order they were produced.
+ */
+export function selectRelevantCards({ message, executed }) {
+  const studentEntries = executed.filter((e) => e.card?.kind === 'students');
+  let students;
 
-  const detailStudentIds = new Set(
-    executedCards
-      .filter((e) => e.toolName === 'get_student_details' && e.card?.kind === 'students')
-      .flatMap((e) => e.card.students.map((s) => s.id)),
-  );
-
-  const filtered = [];
-  const seenStudentSets = new Set();
-
-  for (const entry of executedCards) {
-    const { toolName, card } = entry;
-
-    // 1. Suppress redundant `find_student_by_name` cards when `get_student_details` already covers those students.
-    if (toolName === 'find_student_by_name' && card.kind === 'students' && card.students.length > 0) {
-      if (card.students.every((s) => detailStudentIds.has(s.id))) continue;
+  if (studentEntries.some(isDetailCard)) {
+    const seen = new Set();
+    students = studentEntries.filter(isDetailCard).filter((e) => {
+      const id = e.card.students[0]?.id;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  } else {
+    // Chronological pass. For two lists that share students: if the EARLIER one is strictly narrower it
+    // is the refinement ("of these, who is failing") and stays; otherwise the later one replaces it.
+    let kept = [];
+    for (const entry of studentEntries) {
+      const ids = new Set(idsOf(entry));
+      if (ids.size === 0) continue;
+      const overlaps = kept.filter((k) => idsOf(k).some((id) => ids.has(id)));
+      const earlierIsNarrower = overlaps.some((k) => {
+        const kIds = idsOf(k);
+        return kIds.length < ids.size && kIds.every((id) => ids.has(id));
+      });
+      if (earlierIsNarrower) continue;
+      kept = [...kept.filter((k) => !overlaps.includes(k)), entry];
     }
-
-    // 2. When answering about a specific assessment + named student(s), drop exploratory overall-grade filters.
-    if (toolName === 'find_students_by_grade' && asksAboutSpecificAssessment && replyNames.size > 0) {
-      continue;
-    }
-
-    // 3. When the reply answers about specific named student(s) (with a student card), drop unrequested summary stats.
-    if ((toolName === 'get_assessment_summary' || toolName === 'get_class_summary') && replyNames.size > 0 && detailStudentIds.size > 0 && !asksForSummaryOrStats) {
-      continue;
-    }
-
-    // 4. Deduplicate student cards that show the exact same set of student IDs.
-    if (card.kind === 'students' && card.students.length > 0) {
-      const idKey = card.students
-        .map((s) => s.id)
-        .sort((a, b) => a - b)
-        .join(',');
-      if (seenStudentSets.has(idKey)) continue;
-      seenStudentSets.add(idKey);
-    }
-
-    filtered.push(card);
+    students = kept;
   }
 
-  return filtered.slice(0, MAX_CARDS);
+  const seenTitles = new Set();
+  const stats = executed
+    .filter((e) => e.card?.kind === 'stats')
+    .filter((e) => (students.length === 0 || ASKS_FOR_STATS.test(message)) && !seenTitles.has(e.card.title) && seenTitles.add(e.card.title));
+
+  const chosen = new Set([...students, ...stats]);
+  return executed.filter((e) => chosen.has(e)).slice(0, MAX_CARDS);
 }
+
 function toolCallKey(name, rawArgs) {
   const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {};
   return `${name}:${stableArgsKey(args)}`;
+}
+
+/**
+ * Final assembly of one answer: which cards to show, whether the Gradebook button agrees with them,
+ * and the context the app should echo back on the next question.
+ */
+function finishTurn({ reply, message, executed, action, turn }) {
+  const selected = selectRelevantCards({ message, executed });
+  const results = selected.map((e) => e.card);
+
+  // A Gradebook button must open exactly what the answer describes. When the one list shown has a
+  // different total than the button's filter (e.g. a stale proposal from an earlier step), rebuild
+  // the button from that list's own filter, or drop it if the Gradebook cannot express it.
+  let finalAction = sanitizeAction(action);
+  const lists = selected.filter((e) => e.card.kind === 'students' && !isDetailCard(e));
+  if (finalAction?.type === 'FILTER_GRADEBOOK' && lists.length === 1 && lists[0].card.total !== finalAction.matchCount) {
+    try {
+      turn.last = { studentIds: lists[0].meta?.studentIds ?? [], filter: lists[0].meta?.filter ?? null, total: lists[0].card.total };
+      finalAction = sanitizeAction(buildAction({ actionType: 'filter_gradebook', fromLastResult: true }, turn));
+      if (finalAction && finalAction.matchCount !== lists[0].card.total) finalAction = null;
+    } catch {
+      finalAction = null;
+    }
+  }
+
+  // New students -> their context. A turn that only offered a button keeps the previous context,
+  // so "show them in the Gradebook" followed by "which of them are failing?" still works.
+  let nextContext = buildContext(selected);
+  if (!nextContext && finalAction && turn.previous) nextContext = turn.previous;
+
+  return { reply, results, action: finalAction, refused: false, context: nextContext };
 }
 
 /**
@@ -115,23 +163,24 @@ function toolCallKey(name, rawArgs) {
  * adapter, or a fake in tests). Pass null when no API key is configured.
  */
 export function createAssistantService({ client, maxToolRounds = config.gemini.maxToolRounds } = {}) {
-  async function chat({ message, history, signal, requestId }) {
+  async function chat({ message, history, context = null, signal, requestId }) {
     if (!client) {
       throw new AssistantError(503, 'ASSISTANT_NOT_CONFIGURED', 'The assistant is not set up on the server yet (missing Gemini API key).');
     }
 
     const contents = [...history, { role: 'user', parts: [{ text: message }] }];
-    const cards = [];
+    const executedCards = [];
+    const turn = createTurnContext({ message, previous: context });
     const allowedNames = new Set(namesIn(message));
     const seenToolCalls = new Set();
     let action = null;
 
     for (let round = 0; round <= maxToolRounds; round += 1) {
-      // On the final permitted round, omit tool declarations so Gemini synthesizes a text answer.
-      const tools = round < maxToolRounds ? TOOL_DECLARATIONS : [];
+      // On the final permitted round, disable function calling so Gemini synthesizes a text answer.
+      const disableToolCalling = round >= maxToolRounds;
       let result;
       try {
-        result = await client.generate({ systemInstruction: SYSTEM_PROMPT, contents, tools, signal, requestId });
+        result = await client.generate({ systemInstruction: SYSTEM_PROMPT, contents, tools: TOOL_DECLARATIONS, disableToolCalling, signal, requestId });
       } catch (error) {
         // Whatever the client throws, only a mapped, safe AssistantError leaves this service.
         throw error instanceof AssistantError ? error : mapGeminiError(error, signal);
@@ -144,7 +193,7 @@ export function createAssistantService({ client, maxToolRounds = config.gemini.m
         if (namesIn(reply).some((name) => !allowedNames.has(name))) {
           throw new AssistantError(502, 'ASSISTANT_UNVERIFIED', "The assistant's answer couldn't be verified against the gradebook. Please try again.", { retryable: true });
         }
-        return { reply, results: cards.slice(0, MAX_CARDS), action: sanitizeAction(action), refused: false };
+        return finishTurn({ reply, message, executed: executedCards, action, turn });
       }
 
       contents.push(result.content);
@@ -178,13 +227,13 @@ export function createAssistantService({ client, maxToolRounds = config.gemini.m
         }
         roundCallKeys.push(callKey);
 
-        const outcome = executeTool(call.name, call.args);
+        const outcome = executeTool(call.name, call.args, turn);
 
-        if (outcome.decline) return { reply: outcome.decline, results: [], action: null, refused: true };
+        if (outcome.decline) return { reply: outcome.decline, results: [], action: null, refused: true, context: null };
 
         if (outcome.ok) {
-          if (outcome.card) cards.push(outcome.card);
-          if (outcome.action && !action) action = outcome.action; // first valid proposal wins
+          if (outcome.card) executedCards.push({ toolName: call.name, args: call.args, card: outcome.card, meta: outcome.meta });
+          if (outcome.action) action = outcome.action; // the latest valid proposal wins (it saw the most data)
           JSON.stringify(outcome.data) // names the model may now mention
             .match(/"name":"([^"]+)"/g)
             ?.forEach((m) => allowedNames.add(m.slice(8, -1)));

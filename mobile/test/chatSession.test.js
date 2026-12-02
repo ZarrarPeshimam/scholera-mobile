@@ -55,16 +55,18 @@ describe('chat session history', () => {
     });
   });
 
-  it('adds a compact, ordered note of result cards so "the first student" can be resolved', async () => {
+  it('sends the server-made context of the latest answer (all students, not just the cards) instead of a client-written note', async () => {
     const card = { kind: 'students', title: 'Missing: Quiz 5', total: 9, students: [ava, { ...ava, id: 5, name: 'Ben Roy', rollNumber: 'CS201-005' }] };
-    const { server, chat } = make([ok('Cards below.', { results: [card] }), ok('Opening.')]);
+    const context = { studentIds: [4, 5, 6, 7, 8, 9, 10, 11, 12], total: 9, title: 'Missing: Quiz 5', filter: { status: 'missing', assessmentId: 'quiz-5' } };
+    const { server, chat } = make([ok('Cards below.', { results: [card], context }), ok('Opening.')]);
     chat.send('Who missed quiz 5?');
     await settle();
     chat.send('Open the first student');
     await settle();
     const assistantEntry = server.calls[1].history[1];
-    assert.match(assistantEntry.text, /1\. Ava Patel \(CS201-004\); 2\. Ben Roy \(CS201-005\); 9 in total/);
-    assert.ok(assistantEntry.text.length <= 950);
+    assert.equal(assistantEntry.text, 'Cards below.'); // plain answer text, nothing appended by the app
+    assert.deepEqual(assistantEntry.context, context);
+    assert.equal(assistantEntry.context.studentIds.length, 9); // all of them, not the 2 listed in the card
   });
 
   it('does not send duplicate entries when many messages are sent', async () => {
@@ -218,7 +220,7 @@ describe('history helpers', () => {
   });
 
   it('caps one entry below the server limit', () => {
-    assert.ok(historyText({ role: 'assistant', text: 'x'.repeat(5000), results: [] }).length <= 950);
+    assert.ok(historyText({ role: 'assistant', text: 'x'.repeat(5000), results: [{ kind: 'students', title: 't', total: 40, students: [] }] }).length <= 950);
     assert.ok(historyText({ role: 'user', text: 'y'.repeat(5000) }).length <= 950);
   });
 });

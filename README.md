@@ -288,7 +288,7 @@ Ask Class screen (React Native)
 ```
 
 - Gemini has no database, file or URL access. Its only capabilities are the tools below, which call the existing services directly (so grade rules are not duplicated or changed).
-- The tool loop is capped (4 rounds, 4 calls per round). Conversation history is text only, last 8 messages, 1000 characters each, and every fact is re-fetched by tools on every question.
+- The tool loop is capped (4 rounds, 4 calls per round). Conversation history is text only, last 12 messages, 1000 characters each, and every fact is re-fetched by tools on every question. Follow-ups ("how many of these are failing?", "their details") are resolved from a server-made `context` (`{ studentIds, total, title, filter }`, the full set of students the previous answer was about) that the app echoes back with the latest answer; the server re-validates it against the roster, and the model only chooses `scope: "previous_result"` — it never supplies ids. The app shows at most one result card per question (superseded or exploratory lookups are not shown) and a Gradebook button is only kept if its count equals the card's total.
 - A guard rejects any reply that names a roster student no tool returned in that turn (the user gets a retryable error rather than a possibly invented name).
 - `/api/assistant/*` is mounted before the random 503 simulator (that simulator exists to exercise the gradebook screens) and has its own per-IP rate limit (`ASSISTANT_RATE_LIMIT_PER_MINUTE`, default 30).
 
@@ -311,12 +311,12 @@ Missing (not submitted, counts as zero), pending (not graded yet, excluded) and 
 
 | Action | Payload | Result in the app |
 | --- | --- | --- |
-| `FILTER_GRADEBOOK` | `{ filter: "below_60" }` or `{ filter: "work_status", status, assessmentId \| null }` | Opens Gradebook with that filter (existing chips for below 60 / any missing / any pending; a clearable "Filtered by Ask Class" banner for assessment-specific and late filters) |
+| `FILTER_GRADEBOOK` | `{ filter: "below_60" }` or `{ filter: "work_status", status, assessmentId \| null, assessmentType?, belowGrade? }` | Opens Gradebook with that filter (existing chips for below 60 / any missing / any pending; a clearable "Filtered by Ask Class" banner for assessment-specific and late filters) |
 | `OPEN_STUDENT` | `{ studentId, student: { id, name, rollNumber } }` | Opens that student's detail screen |
 
 The model only names an action and parameters; the backend validates them against real data and builds the payload. The app validates again (`mobile/src/utils/assistantActions.js`) and builds the navigation call itself, so unknown types, extra fields, screens or URLs are ignored. Actions always need a tap on an explicit button. Student rows in result cards open the student directly.
 
-To support the "missed quiz 5" and "late" Gradebook filters, `GET /api/students` gained optional `status=missing|pending|late` and `assessmentId` parameters (additive; existing behaviour unchanged).
+To support the "missed quiz 5" and "late" Gradebook filters, `GET /api/students` gained optional `status=missing|pending|late`, `assessmentId` and `assessmentType=quiz|assignment|midterm` parameters (additive; existing behaviour unchanged). They combine with `belowGrade`, so "pending assignments who are failing" is one exact Gradebook filter.
 
 ### Example
 

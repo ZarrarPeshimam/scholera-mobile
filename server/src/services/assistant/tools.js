@@ -5,6 +5,7 @@ import { RESULT_STATUS } from '../grade.service.js';
 import { filterByWorkStatus, getAllGradedStudents, getStudentDetail } from '../student.service.js';
 import { buildAction } from './actions.js';
 import { resolveAssessment } from './assessments.js';
+import { MAX_CONTEXT_STUDENTS, createTurnContext, isAmbiguousReference } from './context.js';
 import { ToolArgError } from './errors.js';
 import { requireEnum, requireInteger, requireNumber, requireText } from './validate.js';
 
@@ -21,7 +22,6 @@ const STATUS_MEANING = {
 };
 
 const studentRef = (s) => ({ studentId: s.id, name: s.name, rollNumber: s.rollNumber, currentGrade: s.currentGrade });
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // ---- tool implementations. Each returns { data, card? } -------------------
 
@@ -73,10 +73,61 @@ function getClassSummary() {
   };
 }
 
-function findStudentsByGrade(args) {
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const SCOPES = ['all', 'previous_result'];
+
+// ---- scope + filter helpers ------------------------------------------------
+
+// Which students a lookup runs over: the whole class, or ONLY the students of the previous
+// answer. The model only picks the scope; the ids always come from the validated context.
+// A message like "how many of these are failing?" is scoped automatically even if the model
+// forgets, so a follow-up can never silently widen to the whole class.
+function resolveScope(args, ctx) {
+  let scope = requireEnum(args, 'scope', SCOPES, { optional: true });
+  if (!scope && ctx.previous && ctx.referring && ctx.named.size === 0) scope = 'previous_result';
+  if (scope !== 'previous_result') return { scope: 'all', list: getAllGradedStudents(), previous: null };
+  if (!ctx.previous) throw new ToolArgError('There is no previous result to refer to. Ask the teacher which students they mean.');
+  const byId = new Map(getAllGradedStudents().map((s) => [s.id, s]));
+  return { scope, list: ctx.previous.studentIds.map((id) => byId.get(id)).filter(Boolean), previous: ctx.previous };
+}
+
+// Combine the previous result's Gradebook filter with a new constraint. Returns null when the
+// Gradebook cannot express the combination exactly (e.g. two different statuses).
+function mergeFilter(previous, next) {
+  if (!previous || !next) return null;
+  if (previous.status && next.status) {
+    const same =
+      previous.status === next.status &&
+      (previous.assessmentId ?? null) === (next.assessmentId ?? null) &&
+      (previous.assessmentType ?? null) === (next.assessmentType ?? null);
+    return same ? previous : null;
+  }
+  const merged = { ...previous, ...next };
+  if (previous.belowGrade !== undefined && next.belowGrade !== undefined) merged.belowGrade = Math.min(previous.belowGrade, next.belowGrade);
+  return merged;
+}
+
+const rememberResult = (ctx, studentIds, filter) => {
+  ctx.last = { studentIds, filter, total: studentIds.length };
+};
+
+const countsNote = (student) => {
+  const c = (status) => student.results.filter((r) => r.status === status).length;
+  const parts = [c('missing') && `${c('missing')} missing`, c('pending') && `${c('pending')} pending`, c('late') && `${c('late')} late`].filter(Boolean);
+  return parts.join(' · ') || 'All work graded';
+};
+
+// What the card/answer says about counts, so text and card can never disagree.
+const displayNote = (total, shown) => (total > shown ? `${total} students match; the card shows the first ${shown}.` : `${plural(total, 'student')} match.`);
+
+// ---- tool implementations (continued) --------------------------------------
+
+function findStudentsByGrade(args, ctx) {
   const threshold = requireNumber(args, 'threshold', { min: 0, max: 100 });
   const comparison = requireEnum(args, 'comparison', ['below', 'above', 'equal']);
   const limit = requireInteger(args, 'limit', { min: 1, max: MAX_RESULTS, optional: true, fallback: DEFAULT_RESULTS });
+  const { scope, list, previous } = resolveScope(args, ctx);
 
   // "equal" on a whole number means "rounds to that percentage"; otherwise exact to 2 decimals.
   const matches = {
@@ -85,27 +136,37 @@ function findStudentsByGrade(args) {
     equal: (g) => (Number.isInteger(threshold) ? Math.round(g) === threshold : Math.abs(g - threshold) < 0.005),
   }[comparison];
 
-  const all = getAllGradedStudents();
-  const found = all.filter((s) => s.currentGrade !== null && matches(s.currentGrade));
+  const found = list.filter((s) => s.currentGrade !== null && matches(s.currentGrade));
   found.sort((a, b) => (comparison === 'above' ? b.currentGrade - a.currentGrade : a.currentGrade - b.currentGrade));
   const shown = found.slice(0, limit);
 
+  // Only "below X" can be reproduced by the Gradebook (its belowGrade filter).
+  const own = comparison === 'below' ? { belowGrade: threshold } : null;
+  const filter = scope === 'previous_result' ? mergeFilter(previous.filter, own) : own;
+  const phrase = `${comparison}${comparison === 'equal' ? ' to' : ''} ${threshold}%`;
+  const note = (s) => (filter?.status ? describeWorkNote(s, filter) : '');
+  rememberResult(ctx, found.map((s) => s.id), filter);
+
   return {
     data: {
+      scope,
+      ...(previous ? { searchedWithin: { title: previous.title, students: list.length } } : {}),
       comparison,
       threshold,
       total: found.length,
       returned: shown.length,
       truncated: found.length > shown.length,
-      studentsWithoutGrade: all.filter((s) => s.currentGrade === null).length,
+      displayNote: displayNote(found.length, shown.length),
+      ...(scope === 'all' ? { studentsWithoutGrade: list.filter((s) => s.currentGrade === null).length } : {}),
       students: shown.map(studentRef),
     },
     card: {
       kind: 'students',
-      title: `Current grade ${comparison}${comparison === 'equal' ? ' to' : ''} ${threshold}%`,
+      title: (scope === 'previous_result' ? `${previous.title} · ${phrase}` : `Current grade ${phrase}`).slice(0, 80),
       total: found.length,
-      students: shown.map((s) => ({ id: s.id, name: s.name, rollNumber: s.rollNumber, currentGrade: s.currentGrade })),
+      students: shown.map((s) => ({ id: s.id, name: s.name, rollNumber: s.rollNumber, currentGrade: s.currentGrade, note: note(s) })),
     },
+    meta: { studentIds: found.map((s) => s.id), filter },
   };
 }
 
@@ -121,7 +182,22 @@ function describeWork(student, status, assessmentId, assessmentType) {
     }));
 }
 
-function findStudentsByAssessmentStatus(args) {
+// Short "which assessment" text for a card row, e.g. "Assignment 2, Assignment 3".
+function workNote(row, status, hasAssessment) {
+  if (status === 'late' && hasAssessment) return row.work[0] && `${plural(row.work[0].daysLate, 'day')} late (-${row.work[0].latePenaltyPercent}%)`;
+  const names = row.work.map((w) => w.name);
+  return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3} more` : names.join(', ');
+}
+const describeWorkNote = (student, filter) =>
+  workNote({ work: describeWork(student, filter.status, filter.assessmentId, filter.assessmentType) }, filter.status, Boolean(filter.assessmentId));
+
+function statusTitle(status, assessment, assessmentType) {
+  if (assessment) return `${cap(status)}: ${assessment.name}`;
+  if (assessmentType) return `${cap(status)} ${assessmentType}s`;
+  return `${cap(status)} work`;
+}
+
+function findStudentsByAssessmentStatus(args, ctx) {
   const status = requireEnum(args, 'status', ['missing', 'pending', 'late']);
   const assessment = args.assessment ? resolveAssessment(args.assessment) : null;
   const assessmentType = requireEnum(args, 'assessmentType', ['quiz', 'assignment', 'midterm'], { optional: true });
@@ -129,20 +205,21 @@ function findStudentsByAssessmentStatus(args) {
   if (assessment && assessmentType && assessment.type !== assessmentType) {
     throw new ToolArgError(`${assessment.name} is a ${assessment.type}, not a ${assessmentType}`);
   }
+  const { scope, list, previous } = resolveScope(args, ctx);
 
-  const found = filterByWorkStatus(getAllGradedStudents(), { status, assessmentId: assessment?.id, assessmentType });
+  const found = filterByWorkStatus(list, { status, assessmentId: assessment?.id, assessmentType });
   const shown = found.slice(0, limit);
   const rows = shown.map((s) => ({ ...studentRef(s), work: describeWork(s, status, assessment?.id, assessmentType) }));
 
-  const scope = assessment ? assessment.name : assessmentType ? `any ${assessmentType}` : 'any assessment';
-  const note = (row) => {
-    if (status === 'late' && assessment) return row.work[0] && `${plural(row.work[0].daysLate, 'day')} late (-${row.work[0].latePenaltyPercent}%)`;
-    const names = row.work.map((w) => w.name);
-    return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3} more` : names.join(', ');
-  };
+  const own = { status, ...(assessment ? { assessmentId: assessment.id } : {}), ...(assessmentType ? { assessmentType } : {}) };
+  const filter = scope === 'previous_result' ? mergeFilter(previous.filter, own) : own;
+  rememberResult(ctx, found.map((s) => s.id), filter);
+  const base = statusTitle(status, assessment, assessmentType);
 
   return {
     data: {
+      scope,
+      ...(previous ? { searchedWithin: { title: previous.title, students: list.length } } : {}),
       status,
       statusMeaning: STATUS_MEANING[status],
       assessment: assessment && { id: assessment.id, name: assessment.name, type: assessment.type },
@@ -150,19 +227,26 @@ function findStudentsByAssessmentStatus(args) {
       total: found.length,
       returned: shown.length,
       truncated: found.length > shown.length,
+      displayNote: displayNote(found.length, shown.length),
       students: rows,
     },
     card: {
       kind: 'students',
-      title: `${status.charAt(0).toUpperCase() + status.slice(1)}: ${scope}`,
+      title: (scope === 'previous_result' ? `${previous.title} · ${base.toLowerCase()}` : base).slice(0, 80),
       total: found.length,
-      students: rows.map((r) => ({ id: r.studentId, name: r.name, rollNumber: r.rollNumber, currentGrade: r.currentGrade, note: note(r) })),
+      students: rows.map((r) => ({ id: r.studentId, name: r.name, rollNumber: r.rollNumber, currentGrade: r.currentGrade, note: workNote(r, status, Boolean(assessment)) })),
     },
+    meta: { studentIds: found.map((s) => s.id), filter },
   };
 }
 
-function getStudentDetails(args) {
+function getStudentDetails(args, ctx) {
   const studentId = requireInteger(args, 'studentId', { min: 1, max: 1_000_000 });
+  if (isAmbiguousReference(ctx, studentId)) {
+    throw new ToolArgError(
+      `The teacher referred to several students (${ctx.previous.studentIds.length} in the previous result) without choosing one. Do not pick one: call get_previous_result_details, show the list and ask which student they mean.`,
+    );
+  }
   let student;
   try {
     student = getStudentDetail(studentId);
@@ -170,6 +254,8 @@ function getStudentDetails(args) {
     if (error.code === 'STUDENT_NOT_FOUND') throw new ToolArgError(`No student with id ${studentId}`);
     throw error;
   }
+  ctx.resolved.add(studentId);
+  rememberResult(ctx, [studentId], null);
 
   const results = student.results.map((r) => ({
     assessmentId: r.assessmentId,
@@ -211,10 +297,55 @@ function getStudentDetails(args) {
       total: 1,
       students: [{ id: student.id, name: student.name, rollNumber: student.rollNumber, currentGrade: student.currentGrade, note: notes.join(' · ') || 'All work graded' }],
     },
+    meta: { studentIds: [student.id], filter: null },
   };
 }
 
-function findStudentByName(args) {
+// "Their details?" / "open the first one". Resolved ONLY against the previous answer's students.
+// One student (or an explicit position) -> that student's full details. Several -> a concise list
+// and an instruction to ask which one, never a guess.
+function getPreviousResultDetails(args, ctx) {
+  const position = requireInteger(args, 'position', { min: 1, max: MAX_CONTEXT_STUDENTS, optional: true });
+  const previous = ctx.previous;
+  if (!previous) throw new ToolArgError('There is no previous result to refer to. Ask the teacher which student they mean.');
+  const ids = previous.studentIds;
+
+  if (position !== undefined) {
+    if (position > ids.length) throw new ToolArgError(`The previous result only had ${ids.length} students.`);
+    ctx.resolved.add(ids[position - 1]);
+    return getStudentDetails({ studentId: ids[position - 1] }, ctx);
+  }
+  if (ids.length === 1) {
+    ctx.resolved.add(ids[0]);
+    return getStudentDetails({ studentId: ids[0] }, ctx);
+  }
+
+  const rows = ids.slice(0, DEFAULT_RESULTS).map((id) => {
+    const s = getStudentDetail(id);
+    return { id: s.id, name: s.name, rollNumber: s.rollNumber, currentGrade: s.currentGrade, note: countsNote(s) };
+  });
+  rememberResult(ctx, ids, previous.filter);
+  return {
+    data: {
+      ambiguous: true,
+      total: ids.length,
+      returned: rows.length,
+      truncated: ids.length > rows.length,
+      displayNote: displayNote(ids.length, rows.length),
+      students: rows.map((r) => ({ studentId: r.id, name: r.name, rollNumber: r.rollNumber, currentGrade: r.currentGrade, summary: r.note })),
+      hint: 'Several students are in the previous result, so "their details" is not one student. The list is in the card. Tell the teacher that, and ask which student to open (by name or position). Do NOT call propose_app_action open_student yet.',
+    },
+    card: {
+      kind: 'students',
+      title: `Details · ${previous.title}`.slice(0, 80),
+      total: ids.length,
+      students: rows,
+    },
+    meta: { studentIds: ids, filter: previous.filter },
+  };
+}
+
+function findStudentByName(args, ctx) {
   const query = requireText(args, 'name', { max: 60 });
   const limit = requireInteger(args, 'limit', { min: 1, max: 10, optional: true, fallback: 5 });
   const tokens = query.toLowerCase().split(/\s+/);
@@ -223,6 +354,8 @@ function findStudentByName(args) {
     return tokens.every((t) => haystack.includes(t));
   });
   const shown = found.slice(0, limit);
+  if (found.length === 1) ctx.resolved.add(found[0].id); // a single, unambiguous match is a clear choice
+  if (found.length) rememberResult(ctx, found.map((s) => s.id), null);
 
   return {
     data: {
@@ -240,6 +373,7 @@ function findStudentByName(args) {
           students: shown.map((s) => ({ id: s.id, name: s.name, rollNumber: s.rollNumber, currentGrade: s.currentGrade })),
         }
       : undefined,
+    meta: found.length ? { studentIds: found.map((s) => s.id), filter: null } : undefined,
   };
 }
 
@@ -286,8 +420,8 @@ function getAssessmentSummary(args) {
   };
 }
 
-function proposeAppAction(args) {
-  const action = buildAction(args);
+function proposeAppAction(args, ctx) {
+  const action = buildAction(args, ctx);
   return {
     data: { proposed: true, label: action.label, summary: action.summary, note: 'The teacher sees a button and must tap it. Nothing has been opened yet.' },
     action,
@@ -306,6 +440,13 @@ function declineRequest(args) {
 }
 
 // ---- registry + Gemini declarations ----------------------------------------
+
+const SCOPE_PARAM = {
+  type: 'STRING',
+  enum: ['all', 'previous_result'],
+  description:
+    'Use "previous_result" when the teacher refers to the students of your previous answer ("these", "them", "of those", "how many of them"). The server then searches ONLY within those students. Otherwise omit it (whole class).',
+};
 
 const ASSESSMENT_HELP = 'An assessment id or name: quiz-1..quiz-5, assignment-1..assignment-3, or midterm (e.g. "Quiz 5").';
 
@@ -328,6 +469,7 @@ export const TOOLS = {
           threshold: { type: 'NUMBER', description: 'Percentage from 0 to 100.' },
           comparison: { type: 'STRING', enum: ['below', 'above', 'equal'] },
           limit: { type: 'INTEGER', description: `Max students to return (default ${DEFAULT_RESULTS}, max ${MAX_RESULTS}).` },
+          scope: SCOPE_PARAM,
         },
         required: ['threshold', 'comparison'],
       },
@@ -346,6 +488,7 @@ export const TOOLS = {
           assessment: { type: 'STRING', description: ASSESSMENT_HELP },
           assessmentType: { type: 'STRING', enum: ['quiz', 'assignment', 'midterm'], description: 'Only when asking about a kind of assessment, e.g. "pending assignments".' },
           limit: { type: 'INTEGER' },
+          scope: SCOPE_PARAM,
         },
         required: ['status'],
       },
@@ -357,6 +500,18 @@ export const TOOLS = {
       name: 'get_student_details',
       description: 'Full detail for one student by numeric studentId (from find_student_by_name or another tool): grade, all 9 assessments, late days, missing and pending work.',
       parameters: { type: 'OBJECT', properties: { studentId: { type: 'INTEGER' } }, required: ['studentId'] },
+    },
+  },
+  get_previous_result_details: {
+    run: getPreviousResultDetails,
+    declaration: {
+      name: 'get_previous_result_details',
+      description:
+        'Details for the students of your previous answer, for "their details", "show me them", "open the first one". One student (or a position) gives that student\'s full details; several students give a short list and you must ask which one the teacher means.',
+      parameters: {
+        type: 'OBJECT',
+        properties: { position: { type: 'INTEGER', description: '1-based position in the previous result, only if the teacher said e.g. "the first one".' } },
+      },
     },
   },
   find_student_by_name: {
@@ -385,8 +540,10 @@ export const TOOLS = {
         type: 'OBJECT',
         properties: {
           actionType: { type: 'STRING', enum: ['filter_gradebook', 'open_student'] },
-          filter: { type: 'STRING', enum: ['below_60', 'missing', 'pending', 'late'], description: 'For filter_gradebook.' },
+          fromLastResult: { type: 'BOOLEAN', description: 'For filter_gradebook: apply EXACTLY the filter of the result you just looked up (preferred; keeps the button and your answer consistent).' },
+          filter: { type: 'STRING', enum: ['below_60', 'missing', 'pending', 'late'], description: 'For filter_gradebook when not using fromLastResult.' },
           assessmentId: { type: 'STRING', description: `Optional, for missing/pending/late. ${ASSESSMENT_HELP}` },
+          assessmentType: { type: 'STRING', enum: ['quiz', 'assignment', 'midterm'], description: 'Optional, for missing/pending/late, e.g. all assignments.' },
           studentId: { type: 'INTEGER', description: 'For open_student; must come from a tool result.' },
         },
         required: ['actionType'],
@@ -409,13 +566,13 @@ export const TOOL_DECLARATIONS = Object.values(TOOLS).map((t) => t.declaration);
  * Validates and runs one model-requested tool. Never throws: the result is always
  * { ok, data|error, card?, action?, decline? } so the model can recover from a bad call.
  */
-export function executeTool(name, rawArgs) {
+export function executeTool(name, rawArgs, ctx = createTurnContext({ message: '', previous: null })) {
   const tool = Object.hasOwn(TOOLS, name) ? TOOLS[name] : null;
   if (!tool) return { ok: false, error: { code: 'UNKNOWN_TOOL', message: `There is no tool named "${String(name).slice(0, 50)}".` } };
 
   const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {};
   try {
-    return { ok: true, ...tool.run(args) };
+    return { ok: true, ...tool.run(args, ctx) };
   } catch (error) {
     if (error instanceof ToolArgError) return { ok: false, error: { code: 'INVALID_ARGUMENT', message: error.message } };
     console.error(`Assistant tool "${name}" failed: ${error?.name}`); // no args, no stack: nothing sensitive in logs

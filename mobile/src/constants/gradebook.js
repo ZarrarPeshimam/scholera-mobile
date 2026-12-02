@@ -25,3 +25,6 @@ export const STUDENT_DETAIL_EXPECTED_MS = 5000;
 
 // Work-status filters the assistant can apply (optionally for one assessment). Mirrors the server.
 export const WORK_STATUS_KEYS = ['missing', 'pending', 'late'];
+
+// Kinds of assessment the assistant can scope a work-status filter to (e.g. pending assignments). Mirrors the server.
+export const ASSESSMENT_TYPE_KEYS = ['quiz', 'assignment', 'midterm'];

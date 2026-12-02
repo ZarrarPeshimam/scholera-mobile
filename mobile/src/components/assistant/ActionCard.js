@@ -3,12 +3,13 @@ import Button from '../Button';
 import { colors, radius, spacing, type } from '../../constants/theme';
 
 // An app action the assistant offered. Nothing happens until the teacher taps the button.
-export default function ActionCard({ action, opened, onConfirm }) {
+// `compact` hides the summary line when the same student is already shown in a result card above.
+export default function ActionCard({ action, opened, onConfirm, compact = false }) {
   const buttonLabel = action.type === 'OPEN_STUDENT' ? 'Open profile' : 'Open Gradebook';
   return (
     <View style={styles.card}>
       <Text style={styles.label}>{action.label}</Text>
-      {action.summary ? <Text style={styles.summary}>{action.summary}</Text> : null}
+      {action.summary && !compact ? <Text style={styles.summary}>{action.summary}</Text> : null}
       <Button
         label={opened ? `${buttonLabel} again` : buttonLabel}
         onPress={onConfirm}

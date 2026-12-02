@@ -3,6 +3,7 @@
 // Pure JS (no React Native imports) so it can be unit-tested with `node --test`.
 
 const WORK_STATUSES = ['missing', 'pending', 'late'];
+const ASSESSMENT_TYPES = ['quiz', 'assignment', 'midterm'];
 const ASSESSMENT_ID = /^[a-z]+(-\d{1,2})?$/;
 const text = (value, max, fallback) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : fallback);
 
@@ -35,13 +36,23 @@ export function validateAssistantAction(action, knownAssessmentIds) {
     if (payload.filter === 'below_60') {
       params = { filter: 'below60' };
     } else if (payload.filter === 'work_status' && WORK_STATUSES.includes(payload.status)) {
-      const { assessmentId } = payload;
-      if (assessmentId === null) {
-        // "any missing work" / "any pending work" already exist as Gradebook filter chips.
-        params = payload.status === 'late' ? { status: 'late', assessmentId: null } : { filter: payload.status };
-      } else if (typeof assessmentId === 'string' && ASSESSMENT_ID.test(assessmentId)) {
-        if (knownAssessmentIds && !knownAssessmentIds.includes(assessmentId)) return null;
-        params = { status: payload.status, assessmentId };
+      const { assessmentId, assessmentType, belowGrade } = payload;
+      const typeOk = assessmentType === undefined || assessmentType === null || ASSESSMENT_TYPES.includes(assessmentType);
+      const belowOk = belowGrade === undefined || belowGrade === null || (typeof belowGrade === 'number' && Number.isFinite(belowGrade) && belowGrade >= 0 && belowGrade <= 100);
+      if (typeOk && belowOk && (assessmentId === null || (typeof assessmentId === 'string' && ASSESSMENT_ID.test(assessmentId)))) {
+        if (assessmentId !== null && knownAssessmentIds && !knownAssessmentIds.includes(assessmentId)) return null;
+        const extras = {
+          ...(assessmentType ? { assessmentType } : {}),
+          ...(typeof belowGrade === 'number' ? { belowGrade } : {}),
+        };
+        if (assessmentId === null && Object.keys(extras).length === 0) {
+          // "any missing work" / "any pending work" already exist as Gradebook filter chips.
+          params = payload.status === 'late' ? { status: 'late', assessmentId: null } : { filter: payload.status };
+        } else {
+          // Anything narrower than a chip (one assessment, one kind of assessment, or a grade limit) is
+          // sent as an exact work filter so the Gradebook shows the same students the answer described.
+          params = { status: payload.status, assessmentId, ...extras };
+        }
       }
     }
     if (!params) return null;
@@ -88,4 +99,29 @@ export function sanitizeResults(results) {
     }
   }
   return cards;
+}
+
+const CONTEXT_STUDENTS = 100;
+
+/**
+ * The follow-up context the SERVER returned with an answer ({ studentIds, total, title, filter }).
+ * It is echoed back with the next question. The server re-validates all of it; this only keeps the
+ * app from storing or sending anything of an unexpected shape or size.
+ */
+export function sanitizeContext(context) {
+  if (!context || typeof context !== 'object' || !Array.isArray(context.studentIds)) return null;
+  const studentIds = [...new Set(context.studentIds.filter((id) => Number.isInteger(id) && id > 0))].slice(0, CONTEXT_STUDENTS);
+  if (studentIds.length === 0) return null;
+
+  let filter = null;
+  const f = context.filter;
+  if (f && typeof f === 'object' && !Array.isArray(f)) {
+    const clean = {};
+    if (WORK_STATUSES.includes(f.status)) clean.status = f.status;
+    if (clean.status && typeof f.assessmentId === 'string' && ASSESSMENT_ID.test(f.assessmentId)) clean.assessmentId = f.assessmentId;
+    if (clean.status && ASSESSMENT_TYPES.includes(f.assessmentType)) clean.assessmentType = f.assessmentType;
+    if (typeof f.belowGrade === 'number' && Number.isFinite(f.belowGrade) && f.belowGrade >= 0 && f.belowGrade <= 100) clean.belowGrade = f.belowGrade;
+    if (Object.keys(clean).length) filter = clean;
+  }
+  return { studentIds, total: studentIds.length, title: text(context.title, 80, 'Previous result'), filter };
 }
