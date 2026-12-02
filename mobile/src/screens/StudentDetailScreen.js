@@ -62,17 +62,10 @@ function Loaded({ student, stacked }) {
   return (
     <View style={styles.sections}>
       <Card style={styles.gradeCard}>
-        <Text style={type.eyebrow}>Overall grade</Text>
+        <Text style={type.eyebrow}>Total Grade</Text>
         <Text style={[styles.grade, { color: gradeColor }]}>{grade === null ? 'No grade yet' : formatPercent(grade, 2)}</Text>
         {atRisk ? <Badge label="At risk (below 60%)" tone="danger" /> : null}
-        <Text style={styles.counted}>
-          Counted weight: {formatPercent(student.countedWeight, 2)} of the course
-        </Text>
-        <Text style={type.caption}>
-          {student.countedWeight < 100
-            ? 'Pending work is left out and the remaining weight is scaled to 100%.'
-            : 'All coursework is included in this grade.'}
-        </Text>
+        <Text style={type.caption}>Out of 100% total course weight.</Text>
       </Card>
 
       <View style={styles.tiles}>

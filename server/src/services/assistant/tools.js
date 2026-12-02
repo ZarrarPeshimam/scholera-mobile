@@ -284,7 +284,6 @@ function getStudentDetails(args, ctx) {
       name: student.name,
       rollNumber: student.rollNumber,
       currentGrade: student.currentGrade,
-      gradeBasedOnPercentOfCourse: student.countedWeight,
       assessmentCount: results.length,
       assessments: results,
       counts: { graded: summary.gradedCount, late: summary.lateCount, missing: summary.missingCount, pending: summary.pendingCount },

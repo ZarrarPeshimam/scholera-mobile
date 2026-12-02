@@ -34,7 +34,7 @@ function Tabs() {
         tabBarInactiveTintColor: colors.textMuted,
         tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
         tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
-        tabBarItemStyle: { paddingVertical: 2 },
+        tabBarItemStyle: { paddingVertical: 4 },
       }}
     >
       <Tab.Screen

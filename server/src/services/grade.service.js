@@ -58,26 +58,23 @@ export function evaluateResult(result, assessment) {
 }
 
 /**
- * Grades one student. This is the ONLY place the current grade is calculated.
+ * Grades one student out of the full 100% course weight.
+ * This is the ONLY place the total course grade is calculated.
  *
- *   currentGrade = sum(weight_i * percentage_i) / sum(weight_i)
- *                  over every assessment that is graded, late or missing
- *                  (i.e. everything except pending)
+ *   currentGrade = sum(weight_i * effectivePercentage_i) / sum(weight_i)
+ *                  over ALL assessments in the course (denominator is always 100%).
  *
- * Dividing by the weight of the counted items re-normalises the remaining
- * weights so they add up to 100%. Example: if a 13.33%-weight assignment is
- * pending, the other 86.67% of the weight is scaled up to represent the whole grade.
+ * Missing and pending (not graded yet) assessments both contribute 0 until a
+ * score is available, while preserving their distinct status labels.
  *
  * Returns { results, currentGrade, countedWeight }:
- *   currentGrade  0-100, or null if nothing has been graded yet
- *   countedWeight % of the course's total weight the grade is currently based on
- *                 (100 = everything counted, lower = some work still pending)
+ *   currentGrade  0-100 total course grade
+ *   countedWeight always 100 (full course weight is always the denominator)
  */
 export function gradeStudent(rawResults, assessments = courseAssessments) {
   const rawById = new Map(rawResults.map((r) => [r.assessmentId, r]));
 
   let weightedSum = 0;
-  let countedWeight = 0;
   let totalWeight = 0;
 
   const results = assessments.map((assessment) => {
@@ -87,10 +84,9 @@ export function gradeStudent(rawResults, assessments = courseAssessments) {
     const evaluation = evaluateResult(raw, assessment);
     totalWeight += assessment.weight;
 
-    if (evaluation.countsTowardGrade) {
-      weightedSum += assessment.weight * evaluation.percentage;
-      countedWeight += assessment.weight;
-    }
+    // Missing and pending both contribute 0; never re-normalise the denominator.
+    const effectivePercentage = evaluation.countsTowardGrade ? evaluation.percentage : 0;
+    weightedSum += assessment.weight * effectivePercentage;
 
     return {
       assessmentId: assessment.id,
@@ -106,7 +102,7 @@ export function gradeStudent(rawResults, assessments = courseAssessments) {
 
   return {
     results,
-    currentGrade: countedWeight > 0 ? round2(weightedSum / countedWeight) : null,
-    countedWeight: round2((countedWeight / totalWeight) * 100),
+    currentGrade: totalWeight > 0 ? round2(weightedSum / totalWeight) : 0,
+    countedWeight: 100,
   };
 }

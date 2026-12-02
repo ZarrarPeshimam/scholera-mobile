@@ -110,7 +110,7 @@ export default function OverviewScreen() {
         <SectionTitle>Grade distribution</SectionTitle>
         <Card>
           <DistributionChart bands={s.distribution} maxCount={s.maxBand} threshold={s.threshold} stacked={stacked} />
-          <Text style={styles.footnote}>Based on each student&apos;s current grade (pending work excluded).</Text>
+          <Text style={styles.footnote}>Based on each student&apos;s total grade out of 100% (missing and pending work count as 0 until graded).</Text>
         </Card>
 
         {s.insights.length > 0 ? (

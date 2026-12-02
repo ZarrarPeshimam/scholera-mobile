@@ -23,7 +23,7 @@ export default function AssessmentRow({ result, assessment, detailed = false, is
   } else if (result.status === 'missing') {
     note = 'Not submitted, counts as 0';
   } else if (result.status === 'pending') {
-    note = 'Not graded yet, excluded from grade';
+    note = 'Not graded yet, contributes 0 until graded';
   }
 
   const a11y = [
@@ -50,7 +50,9 @@ export default function AssessmentRow({ result, assessment, detailed = false, is
           {[
             typeLabel ? capitalize(typeLabel) : null,
             weight !== undefined ? `${formatNumber(weight)}% of course` : null,
-            result.percentage !== null && result.percentage !== undefined ? `Counts as ${formatPercent(result.percentage)}` : null,
+            result.percentage !== null && result.percentage !== undefined
+              ? `Counts as ${formatPercent(result.percentage)}`
+              : 'Counts as 0% toward total',
           ]
             .filter(Boolean)
             .join(', ')}

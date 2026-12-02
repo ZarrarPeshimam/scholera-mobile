@@ -213,24 +213,22 @@ All grading lives in one function, `gradeStudent()` in `server/src/services/grad
 
 **Each result becomes a percentage:**
 
-| Status | Percentage used | Counts toward grade? |
+| Status | Score used in total | Status label preserved? |
 | --- | --- | --- |
 | `graded` | `score / maxScore` | Yes |
 | `late` | `score / maxScore`, reduced by 10% per day late (max 50% reduction) | Yes |
 | `missing` | 0 | Yes |
-| `pending` (not graded yet) | none | **No** |
+| `pending` (not graded yet) | 0 | Yes |
 
-**Current grade** = `sum(weight x percentage) / sum(weight)` over the counted items only. Dividing by the counted weight is the normalisation: pending items are removed and the remaining weights are scaled to add up to 100%. `countedWeight` reports how much of the course the grade is based on (100 = nothing pending). If nothing is graded yet, `currentGrade` is `null`.
-
-Worked example (student #4): Quiz 2 missing (counts as 0), Assignment 2 one day late (75/100 becomes 67.5), Assignment 3 pending (excluded). The weighted sum is 5413.33 over a counted weight of 86.67, which gives **62.46**.
+**Total Course Grade (%)** = `sum(weight × effectivePercentage) / 100` across all 9 assessments in the course. The denominator is always the full 100% course weight—pending and missing assessments both contribute `0` until a score is available, and remaining weights are never re-normalised.
 
 ## Assumptions
 
 1. **Late penalty is multiplicative.** "Lose 10% per day" is read as 10% of the *earned score* per day, so 80/100 two days late becomes 64. The alternative reading (subtract 10 percentage points of the maximum per day) would give 60. It is a one-line change in `evaluateResult()`.
-2. **Pending work is excluded, not penalised.** A student's grade is "so far", based only on work that has been graded or is missing.
+2. **Pending work contributes 0 toward the 100% total until graded**, while preserving its `pending` status label so professors can distinguish ungraded work from `missing` work.
 3. **Equal weights within a category.**
 4. **Late days beyond 5 are possible in the data** (up to 8) so the 50% cap is exercised.
-5. **"At risk" means current grade below 60**, matching the `belowGrade=60` example. Students with no grade yet are never "below" a threshold.
+5. **"At risk" means total course grade below 60**, matching the `belowGrade=60` example.
 6. **`limit` is capped at 20** (a larger value returns a 400) so the "pages of 20" requirement can't be bypassed.
 7. **Simulated failures happen before the 5 second delay**, so a failing request returns immediately instead of after 5 seconds. Failures apply to every `/api` route except `/health`.
 8. **Data is deterministic.** It is generated from a fixed seed, so every run (and every machine) sees the same 45 students. It is intentionally tuned to look like a real class (average about 74, 10 students below 60).

@@ -67,10 +67,10 @@ async function pendingTurn() {
 }
 
 describe('seed data used by these tests', () => {
-  it('matches the numbers in the bug report (21 pending, 4 of them failing, 10 failing class-wide)', () => {
+  it('matches the seed numbers (21 pending, 8 of them failing, 14 failing class-wide)', () => {
     assert.equal(pendingAssignmentIds.length, 21);
-    assert.equal(failingPendingIds.length, 4);
-    assert.equal(failingClassIds.length, 10);
+    assert.equal(failingPendingIds.length, 8);
+    assert.equal(failingClassIds.length, 14);
   });
 });
 

@@ -15,10 +15,11 @@ export const gradingPolicy = {
   // Late work: lose 10% of the earned score per day late, capped at a 50% deduction.
   latePenaltyPerDayPercent: 10,
   maxLatePenaltyPercent: 50,
-  // Missing work is a zero; pending (not graded yet) work is excluded and the
-  // remaining weights are re-normalised. See services/grade.service.js.
+  // Missing and pending (not graded yet) work both contribute 0 to the total
+  // course grade out of 100%; weights are never re-normalised. See services/grade.service.js.
   missingCountsAsZero: true,
-  pendingIsExcludedAndWeightsNormalized: true,
+  pendingCountsAsZero: true,
+  pendingIsExcludedAndWeightsNormalized: false,
 };
 
 // Listed in (rough) chronological order across the term.

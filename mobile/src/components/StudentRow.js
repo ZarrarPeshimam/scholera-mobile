@@ -14,7 +14,6 @@ function StudentRow({ student, assessmentsById, expanded, onToggle, onOpen, stac
   const atRisk = isAtRisk(grade);
   const gradeColor = gradeTone(grade) === 'neutral' ? colors.text : tones[gradeTone(grade)].fg;
   const roll = getRollNumber(student);
-  const partial = student.countedWeight < 100;
 
   const outstanding = [
     counts.missing ? pluralize(counts.missing, 'missing item') : null,
@@ -24,7 +23,7 @@ function StudentRow({ student, assessmentsById, expanded, onToggle, onOpen, stac
 
   const summaryLabel = [
     `${student.name}, roll number ${roll}`,
-    grade === null ? 'no grade yet' : `overall grade ${formatPercent(grade)}${atRisk ? ', at risk' : ''}`,
+    grade === null ? 'no grade yet' : `total grade ${formatPercent(grade, 2)}${atRisk ? ', at risk' : ''}`,
     outstanding.length ? outstanding.join(', ') : 'all work submitted',
   ].join('. ');
 
@@ -43,22 +42,17 @@ function StudentRow({ student, assessmentsById, expanded, onToggle, onOpen, stac
             <Text style={styles.roll}>{roll}</Text>
           </View>
           <View style={[styles.gradeBox, stacked && styles.gradeBoxStacked]}>
-            <Text style={[styles.grade, { color: gradeColor }]}>{grade === null ? 'No grade' : formatPercent(grade)}</Text>
-            <Text style={styles.gradeCaption}>{grade === null ? 'nothing graded yet' : 'current grade'}</Text>
+            <Text style={[styles.grade, { color: gradeColor }]}>{grade === null ? 'No grade' : formatPercent(grade, 2)}</Text>
+            <Text style={styles.gradeCaption}>{grade === null ? 'nothing graded yet' : 'total grade'}</Text>
           </View>
         </View>
 
         <View style={styles.badges}>
-          {atRisk ? <Badge label="At risk" tone="danger" /> : null}
           {counts.missing ? <Badge label={`${counts.missing} missing`} tone="danger" /> : null}
           {counts.late ? <Badge label={`${counts.late} late`} tone="warning" /> : null}
           {counts.pending ? <Badge label={`${counts.pending} pending`} tone="warning" /> : null}
           {!atRisk && outstanding.length === 0 ? <Badge label="All work submitted" tone="success" /> : null}
         </View>
-
-        {partial ? (
-          <Text style={styles.partial}>Grade based on {formatPercent(student.countedWeight, 0)} of coursework so far</Text>
-        ) : null}
       </Pressable>
 
       <Pressable
@@ -108,7 +102,7 @@ const styles = StyleSheet.create({
   gradeBoxStacked: { alignItems: 'flex-start', maxWidth: '100%', marginTop: spacing.sm, alignSelf: 'stretch' },
   grade: { fontSize: 21, lineHeight: 27, fontWeight: '700', fontVariant: ['tabular-nums'] },
   gradeCaption: { fontSize: 12, lineHeight: 16, color: colors.textMuted },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: spacing.sm + 2 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: spacing.sm + 2 },
   partial: { ...type.caption, color: colors.textSubtle, marginTop: spacing.sm },
   toggle: {
     minHeight: MIN_TOUCH,
