@@ -1,349 +1,223 @@
-# Scholera Course Dashboard
+# Scholera Mobile
 
-A mobile dashboard for professors (React Native + Expo) backed by a fake Express API.
+A mobile-first course dashboard for professors, built with **React Native (Expo)** and **Node.js/Express**. It helps professors monitor class performance, inspect individual student grades, handle unreliable network conditions, and ask questions about their course through an AI-powered assistant.
 
-> **Status: Phases 1, 2 and 3 are implemented (fake backend API, mobile UI, Gemini "Ask the Class" assistant).**
-> The assistant needs a Gemini API key on the server (see [Ask the Class](#ask-the-class-phase-3)). Everything else runs without one.
+## Features
 
-## Project structure
+### Course Overview
+- Class statistics, average grades and grade distribution.
+- At-risk student count and assessment summaries.
+- Quick overview of course performance.
 
-```
-scholera-mobile/
-  package.json          Convenience scripts only (server/ and mobile/ are independent npm projects)
-  README.md
-  server/               Node.js + Express fake API (in-memory data, no database)
-    src/
-      data/             Course definition, seeded random generator, fake students
-      routes/           URL -> controller wiring
-      controllers/      HTTP only: validate input, call a service, send JSON
-      services/         Business logic: grade calculation, student queries, course stats
-      middleware/       Failure simulation, latency, request logging, error handling
-      utils/            AppError, small number helpers
-      app.js            Builds the Express app (a factory, so tests can configure it)
-      config.js         Reads settings from environment variables
-      index.js          Starts the server
-    test/               node:test suites (grading rules, data, HTTP API)
-    .env.example
-  mobile/               Expo (SDK 58) app, plain JavaScript
-    App.js              Providers + navigation only
-    src/
-      screens/          Overview, Gradebook, StudentDetail, AskClass
-      components/       Cards, badges, student row, search, filter chips, loading/error states
-      navigation/       Bottom tabs (Overview, Gradebook, Ask Class) + student detail stack
-      services/         api.js (all HTTP, errors, cancellation)
-      hooks/            useResource, useGradebook (pagination/search/filter), useStudentDetail, CourseProvider
-      utils/            Formatting, status presentation, course summary/insights
-      constants/        Theme tokens, gradebook filters and page size
-    .env.example
-```
+### Mobile Gradebook
+- One course with 45 students and 9 assessments.
+- 5 quizzes, 3 assignments and 1 midterm.
+- Paginated student list (20 students per page).
+- Search and filters for low grades, missing work and pending assessments.
+- Mobile-friendly cards instead of a wide desktop-style table.
 
-## Prerequisites
+### Student Details
+- Individual student grade breakdown.
+- Assessment scores and weights.
+- Late penalties and marks lost.
+- Clear distinction between missing and pending work.
 
-- Node.js 20 or newer (developed on Node 22)
-- For the mobile app: the Expo Go app on a phone, or an Android emulator / iOS simulator
+### Ask the Class
+- Natural-language questions about course data using Google Gemini.
+- Retrieves actual student and assessment information through backend tools.
+- Supports contextual follow-up questions.
+- Can perform safe app actions, such as filtering the gradebook or opening a student profile.
+- Refuses unsupported requests and requests to modify grades.
 
-## Running the backend
+### Network Resilience
+- Simulated API failures and delayed student-detail responses.
+- Automatic retries for transient failures.
+- Loading, error and manual retry states.
+- Previously loaded data is preserved where applicable.
 
-```bash
-cd server
-npm install
-npm start            # http://localhost:4000
-```
+## Technology Stack
 
-Or from the repo root: `npm run install:all`, then `npm run server`.
+| Area | Technologies |
+|---|---|
+| Mobile | React Native, Expo, React Navigation |
+| Backend | Node.js, Express |
+| AI | Google Gemini API, `@google/genai`, function calling |
+| Testing | Node.js built-in test runner |
 
-| Command | What it does |
-| --- | --- |
-| `npm start` | Normal mode: ~10% of `/api` requests fail |
-| `npm run start:high-failure` | High-failure mode: ~60% of `/api` requests fail |
-| `npm run dev` | Restarts automatically when files change |
-| `npm test` | Runs the automated tests (no server needed) |
+The Gemini API key is stored and used only on the backend. The assistant accesses structured course data through backend services; no vector database, RAG pipeline or embeddings are used.
 
-Every setting is optional. To override, copy `server/.env.example` to `server/.env`:
+## Architecture
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `PORT` | `4000` | Port to listen on |
-| `FAILURE_RATE` | `0.1` | Share of `/api` requests that fail in normal mode |
-| `HIGH_FAILURE_MODE` | `false` | `true` switches to `HIGH_FAILURE_RATE` (same as `--high-failure`) |
-| `HIGH_FAILURE_RATE` | `0.6` | Failure share in high-failure mode |
-| `STUDENT_DETAIL_DELAY_MS` | `5000` | Latency of `GET /api/students/:id` (plus or minus 250 ms jitter) |
-| `LOG_REQUESTS` | `true` | One log line per request |
-
-## Running the mobile app
-
-```bash
-cd mobile
-npm install
-npx expo start
+```mermaid
+flowchart LR
+    A["React Native App"] --> B["Express API"]
+    B --> C["Course & Student Services"]
+    B --> D["Assistant Service"]
+    D --> C
+    D --> E["Gemini API"]
 ```
 
-Then press `a` (Android emulator), `i` (iOS simulator), or scan the QR code with Expo Go.
+The mobile application communicates with the Express backend over HTTP. The backend manages course data, grade calculations, network simulation and AI requests.
 
-The app has to know where the server is:
+## Important Implementation Decisions
 
-- **Android emulator**: works out of the box (`http://10.0.2.2:4000`).
-- **iOS simulator**: works out of the box (`http://localhost:4000`).
-- **Physical phone**: `localhost` is the phone itself, so copy `mobile/.env.example` to `mobile/.env`, set `EXPO_PUBLIC_API_URL` to your computer's LAN address (e.g. `http://192.168.1.20:4000`), and make sure both devices are on the same Wi-Fi. Restart `expo start` after changing it.
+The assignment leaves some implementation details open-ended. The following choices were made to keep the application practical and focused.
 
-## API reference
+### 1. Conversation History and Follow-up Questions
 
-All responses are JSON. Errors always look like `{ "error": { "code", "message", "status", "details"? } }`.
+The assignment does not explicitly specify whether the assistant should remember previous questions.
 
-| Endpoint | Notes |
-| --- | --- |
-| `GET /health` | Server status and active failure settings. **Never fails randomly.** |
-| `GET /api/course` | Course info, the 9 assessments, grading policy, class statistics |
-| `GET /api/students?page=1&limit=20` | Paginated students, each with all 9 results (powers the gradebook). `limit` is 1-20, default 20 |
-| `GET /api/students?search=<name>` | Case-insensitive name match |
-| `GET /api/students?belowGrade=60` | Students whose current grade is below the value (0-100) |
-| `GET /api/students?hasMissing=true` | Students with at least one missing assessment (Phase 2 addition) |
-| `GET /api/students?hasPending=true` | Students with at least one assessment pending grading (Phase 2 addition) |
-| `GET /api/students/:id` | One student in detail with missing / pending / late summaries. **Takes about 5 seconds.** |
+**Decision: Session-based conversation history.**
 
-`search`, `belowGrade`, `hasMissing`, `hasPending`, `page` and `limit` can be combined. Filters are applied first, then pagination, so `pagination.total` describes the filtered set.
+- Chat messages are maintained in memory while the app session is active.
+- Recent conversation messages and relevant context are sent with subsequent questions.
+- The backend passes this context to Gemini.
+- The assistant uses backend tools to verify factual information rather than relying on previous AI responses.
 
-Phase 2 also added a derived `rollNumber` (e.g. `CS201-004`, from the student id) to every student object, because the seed data had none.
+For example:
 
-### `GET /api/students?page=1&limit=20`
+**User:** Who missed Quiz 5?
 
-```json
-{
-  "data": [
-    {
-      "id": 4,
-      "name": "Ava Patel",
-      "email": "ava.patel@students.example.edu",
-      "results": [
-        { "assessmentId": "quiz-1", "status": "graded", "score": 8, "maxScore": 10,
-          "daysLate": null, "latePenaltyPercent": null, "percentage": 80, "countsTowardGrade": true },
-        { "assessmentId": "quiz-2", "status": "missing", "score": null, "maxScore": 10,
-          "daysLate": null, "latePenaltyPercent": null, "percentage": 0, "countsTowardGrade": true }
-      ],
-      "currentGrade": 62.46,
-      "countedWeight": 86.67
-    }
-  ],
-  "pagination": { "page": 1, "limit": 20, "total": 45, "totalPages": 3, "hasNextPage": true, "hasPreviousPage": false },
-  "filters": { "search": null, "belowGrade": null }
-}
-```
+**Assistant:** Lists the students who missed Quiz 5.
 
-(`results` is trimmed here; the real response has all 9.) A page past the end returns `data: []` with a 200, not an error.
+**User:** Which of them have a total grade below 60%?
 
-### `GET /api/students/4` (after about 5 seconds)
+**Assistant:** Uses the previous result as context and checks the actual student grades to identify the matching students.
 
-Same student object as above, but each result also carries `name`, `type` and `weight`, plus:
+This allows natural follow-up questions without requiring the professor to repeat the original query.
 
-```json
-{
-  "summary": {
-    "gradedCount": 6, "lateCount": 1, "missingCount": 1, "pendingCount": 1,
-    "lateWork":    [{ "assessmentId": "assignment-2", "name": "Assignment 2", "daysLate": 1, "latePenaltyPercent": 10 }],
-    "missingWork": [{ "assessmentId": "quiz-2", "name": "Quiz 2" }],
-    "pendingWork": [{ "assessmentId": "assignment-3", "name": "Assignment 3" }]
-  }
-}
-```
+Conversation history survives navigation between tabs during the session but is not persisted across app restarts. A New Chat action clears the current conversation. Persistent chat storage was intentionally left out of scope because it was not required by the assignment.
 
-### `GET /api/course` (trimmed)
+### 2. Grade Calculation
 
-```json
-{
-  "data": {
-    "id": "cs201-fall-2026", "code": "CS 201", "name": "Data Structures and Algorithms",
-    "term": "Fall 2026", "instructor": "Dr. Meera Iyer", "studentCount": 45,
-    "assessments": [{ "id": "quiz-1", "name": "Quiz 1", "type": "quiz", "maxScore": 10, "weight": 6 }],
-    "gradingPolicy": { "categoryWeights": { "quiz": 30, "assignment": 40, "midterm": 30 },
-                       "latePenaltyPerDayPercent": 10, "maxLatePenaltyPercent": 50 },
-    "stats": {
-      "averageGrade": 74.07, "medianGrade": 77.65, "highestGrade": 99.4, "lowestGrade": 43.08,
-      "atRisk": { "threshold": 60, "count": 10 },
-      "gradeDistribution": [{ "label": "0-59", "count": 10 }, { "label": "60-69", "count": 8 }],
-      "pendingResultCount": 32,
-      "assessments": [{ "assessmentId": "quiz-1", "statusCounts": { "graded": 40, "late": 1, "missing": 4, "pending": 0 }, "averagePercentage": 74.89 }]
-    }
-  }
-}
-```
+The course assessment weights total 100%:
+- Quizzes: 30%.
+- Assignments: 40%.
+- Midterm: 30%.
 
-### Simulated failure
+The displayed total grade is calculated against the full course weight.
 
-```
-HTTP/1.1 503 Service Unavailable
-X-Simulated-Failure: true
+- Graded work contributes its actual score.
+- Late work receives a 10% deduction per day, capped at 50%.
+- Missing or unsubmitted work contributes zero.
+- Pending or ungraded work also contributes zero to the displayed total until graded.
+- Assessment weights are never renormalized based on completed work.
 
-{ "error": { "code": "SIMULATED_FAILURE", "message": "Simulated server failure. This is intentional - please retry.", "status": 503 } }
-```
+Missing and pending assessments remain visually distinct even though both currently contribute zero to the displayed total.
 
-## Testing the API
+### 3. Unreliable Network Simulation
 
-```bash
-cd server && npm test        # 41 automated tests
-```
+The backend supports two modes:
 
-By hand (restart the server with `FAILURE_RATE=0 npm start` to avoid random 503s while exploring):
+| Mode | Simulated failure rate |
+|---|---:|
+| Normal | 10% |
+| High-failure | 60% |
 
-```bash
-curl localhost:4000/health
-curl localhost:4000/api/course
-curl "localhost:4000/api/students?page=2&limit=20"
-curl "localhost:4000/api/students?search=patel"
-curl "localhost:4000/api/students?belowGrade=60"
-time curl localhost:4000/api/students/4        # ~5 seconds
-```
+Failures are probabilistic, so multiple requests may be needed to observe one.
 
-Count failures in either mode:
+The mobile app retries transient failures and provides error and retry states when requests continue to fail.
 
-```bash
-for i in $(seq 1 200); do curl -s -o /dev/null -w "%{http_code}\n" localhost:4000/api/course; done | sort | uniq -c
-```
+### 4. Student Detail Latency
 
-The server logs one line per request; simulated failures are tagged:
+Opening a student detail intentionally takes approximately 5 seconds to simulate a slow API response. This allows the loading experience to be demonstrated.
 
-```
-2026-11-30T10:00:00.000Z GET /api/course 503 1ms [simulated failure]
-```
+## Getting Started
 
-## Grade calculation
+### Prerequisites
+- Node.js 20 or later.
+- npm.
+- Expo Go or an Android emulator.
+- A Gemini API key for Ask the Class.
 
-All grading lives in one function, `gradeStudent()` in `server/src/services/grade.service.js`. Nothing else calculates grades.
+### 1. Install dependencies
 
-**Weights.** Quizzes 30% (5 quizzes, 6% each), assignments 40% (3 assignments, 13.33% each), midterm 30%. Items inside a category are weighted equally.
-
-**Each result becomes a percentage:**
-
-| Status | Score used in total | Status label preserved? |
-| --- | --- | --- |
-| `graded` | `score / maxScore` | Yes |
-| `late` | `score / maxScore`, reduced by 10% per day late (max 50% reduction) | Yes |
-| `missing` | 0 | Yes |
-| `pending` (not graded yet) | 0 | Yes |
-
-**Total Course Grade (%)** = `sum(weight × effectivePercentage) / 100` across all 9 assessments in the course. The denominator is always the full 100% course weight—pending and missing assessments both contribute `0` until a score is available, and remaining weights are never re-normalised.
-
-## Assumptions
-
-1. **Late penalty is multiplicative.** "Lose 10% per day" is read as 10% of the *earned score* per day, so 80/100 two days late becomes 64. The alternative reading (subtract 10 percentage points of the maximum per day) would give 60. It is a one-line change in `evaluateResult()`.
-2. **Pending work contributes 0 toward the 100% total until graded**, while preserving its `pending` status label so professors can distinguish ungraded work from `missing` work.
-3. **Equal weights within a category.**
-4. **Late days beyond 5 are possible in the data** (up to 8) so the 50% cap is exercised.
-5. **"At risk" means total course grade below 60**, matching the `belowGrade=60` example.
-6. **`limit` is capped at 20** (a larger value returns a 400) so the "pages of 20" requirement can't be bypassed.
-7. **Simulated failures happen before the 5 second delay**, so a failing request returns immediately instead of after 5 seconds. Failures apply to every `/api` route except `/health`.
-8. **Data is deterministic.** It is generated from a fixed seed, so every run (and every machine) sees the same 45 students. It is intentionally tuned to look like a real class (average about 74, 10 students below 60).
-
-## Known limitations (Phase 1)
-
-- The server is stateless and in-memory; restarting changes nothing because the data is seeded.
-- Mobile UI was verified by an Android bundle export, headless tests of the pagination/retry logic and API cross-checks, not on a physical device or emulator.
-- No authentication, by design (out of scope for this assignment).
-
-## Mobile app (Phase 2)
-
-- **Overview**: course details, class average, students below 60%, missing / pending / late counts, grade distribution, insights and per-assessment breakdown. Everything is derived from `GET /api/course`.
-- **Gradebook**: compact student cards (name, roll number, grade, missing/late/pending badges) with infinite scroll (20 per page), name search, filters (All, Below 60%, Missing work, Pending grading), pull-to-refresh and an expandable list of the nine scores. Failed refreshes or page loads keep the rows already loaded; duplicate page requests are prevented.
-- **Student details**: `GET /api/students/:id` (about 5 seconds) with a progress/loading panel, automatic retry of simulated failures and a manual Retry.
-- **Ask Class**: the AI assistant, see [Ask the Class](#ask-the-class-phase-3).
-- Retryable failures (timeouts, 5xx incl. simulated 503s) are retried twice automatically before an error with a Retry button is shown.
-- Layouts wrap and stack at large system font sizes; statuses are always written out as text.
-
-## Ask the Class (Phase 3)
-
-A course assistant for the instructor: ask in plain language, get answers grounded in the gradebook, and (after a tap) jump to the matching Gradebook filter or student.
-
-### Configure Gemini (backend only)
-
-```bash
-cd server
-cp .env.example .env     # then edit .env and set:
-#   GEMINI_API_KEY=<your key from https://aistudio.google.com/apikey>
-#   GEMINI_MODEL=gemini-2.5-flash       (optional; any Gemini model that supports function calling)
-npm run dev
-```
-
-The key is read by the Express server only. It is never sent to, or bundled into, the mobile app (there is no `EXPO_PUBLIC_` variable for it), never logged, and never returned in errors. `server/.env` is git-ignored. Without a key the rest of the app works and Ask Class shows "The assistant is not set up on the server yet".
-
-### Run
+From the repository root:
 
 ```bash
 npm run install:all
-npm run server           # terminal 1 (Express on :4000)
-npm run mobile           # terminal 2 (Expo)
 ```
 
-### Architecture
+### 2. Configure the backend
 
-```
-Ask Class screen (React Native)
-   -> POST /api/assistant/chat { message, history }
-   -> Gemini (official @google/genai SDK) with function declarations
-   -> backend tool functions (validated arguments, bounded results)
-   -> existing student / course services + grade calculation (source of truth)
-   -> verified tool results back to Gemini -> short natural-language reply
-   <- { reply, results[], action, refused }
-   -> app validates `action` again, then shows a button; navigation happens only on tap
+Copy the example environment file:
+
+```bash
+cp server/.env.example server/.env
 ```
 
-- Gemini has no database, file or URL access. Its only capabilities are the tools below, which call the existing services directly (so grade rules are not duplicated or changed).
-- The tool loop is capped (4 rounds, 4 calls per round). Conversation history is text only, last 12 messages, 1000 characters each, and every fact is re-fetched by tools on every question. Follow-ups ("how many of these are failing?", "their details") are resolved from a server-made `context` (`{ studentIds, total, title, filter }`, the full set of students the previous answer was about) that the app echoes back with the latest answer; the server re-validates it against the roster, and the model only chooses `scope: "previous_result"` — it never supplies ids. The app shows at most one result card per question (superseded or exploratory lookups are not shown) and a Gradebook button is only kept if its count equals the card's total.
-- A guard rejects any reply that names a roster student no tool returned in that turn (the user gets a retryable error rather than a possibly invented name).
-- `/api/assistant/*` is mounted before the random 503 simulator (that simulator exists to exercise the gradebook screens) and has its own per-IP rate limit (`ASSISTANT_RATE_LIMIT_PER_MINUTE`, default 30).
+On Windows PowerShell:
 
-### Tools
-
-| Tool | Purpose |
-| --- | --- |
-| `get_class_summary` | Students, average/median, students below 60%, missing/pending/late counts |
-| `find_students_by_grade` | Students below / above / equal to a percentage (limit 25) |
-| `find_students_by_assessment_status` | Students with `missing`, `pending` or `late` work, for one assessment, one type (e.g. assignments) or any |
-| `get_student_details` | One student: grade, all nine assessments, late days/penalties, missing and pending work |
-| `get_assessment_summary` | Counts and score statistics for one assessment |
-| `find_student_by_name` | Resolves a name to a student id; several matches = ambiguous, the assistant asks which |
-| `propose_app_action` | Offers an allowlisted app action (below) |
-| `decline_request` | Fixed refusal for off-topic, grade-changing or unsupported requests |
-
-Missing (not submitted, counts as zero), pending (not graded yet, excluded) and late (submitted late, penalised) are kept separate everywhere. There is no tool that modifies data.
-
-### App actions
-
-| Action | Payload | Result in the app |
-| --- | --- | --- |
-| `FILTER_GRADEBOOK` | `{ filter: "below_60" }` or `{ filter: "work_status", status, assessmentId \| null, assessmentType?, belowGrade? }` | Opens Gradebook with that filter (existing chips for below 60 / any missing / any pending; a clearable "Filtered by Ask Class" banner for assessment-specific and late filters) |
-| `OPEN_STUDENT` | `{ studentId, student: { id, name, rollNumber } }` | Opens that student's detail screen |
-
-The model only names an action and parameters; the backend validates them against real data and builds the payload. The app validates again (`mobile/src/utils/assistantActions.js`) and builds the navigation call itself, so unknown types, extra fields, screens or URLs are ignored. Actions always need a tap on an explicit button. Student rows in result cards open the student directly.
-
-To support the "missed quiz 5" and "late" Gradebook filters, `GET /api/students` gained optional `status=missing|pending|late`, `assessmentId` and `assessmentType=quiz|assignment|midterm` parameters (additive; existing behaviour unchanged). They combine with `belowGrade`, so "pending assignments who are failing" is one exact Gradebook filter.
-
-### Example
-
+```powershell
+Copy-Item server\.env.example server\.env
 ```
-POST /api/assistant/chat
-{ "message": "Who missed quiz 5?", "history": [] }
 
-200 { "data": {
-  "reply": "2 students missed Quiz 5. They are listed below.",
-  "results": [ { "kind": "students", "title": "Missing: Quiz 5", "total": 2,
-                 "students": [ { "id": 19, "name": "Leila Johnson", "rollNumber": "CS201-019", "currentGrade": 53.33, "note": "Quiz 5" } /* ...1 more */ ] } ],
-  "action": { "type": "FILTER_GRADEBOOK",
-              "payload": { "filter": "work_status", "status": "missing", "assessmentId": "quiz-5" },
-              "label": "View in Gradebook: Quiz 5: missing", "summary": "2 students match", "matchCount": 2 },
-  "refused": false } }
+Add your Gemini API key to `server/.env`:
+
+```env
+GEMINI_API_KEY=your_api_key
 ```
-(Counts and the first student are from the seeded data; the reply wording is whatever Gemini writes.)
 
-Errors use the existing shape `{ error: { code, message, status, details: { retryable } } }`: `INVALID_REQUEST` (empty/over 500 chars), `ASSISTANT_NOT_CONFIGURED`, `ASSISTANT_AUTH_ERROR`, `ASSISTANT_RATE_LIMITED`, `ASSISTANT_TIMEOUT`, `ASSISTANT_UNAVAILABLE`, `ASSISTANT_BAD_RESPONSE`, `ASSISTANT_UNVERIFIED`. The app shows a Retry button only when `retryable` is true and keeps earlier messages.
+Keep this key on the backend. Never add it to the mobile application's environment variables.
 
-### Testing without Gemini credentials
+### 3. Configure the mobile API URL
 
-`npm test` (from the repo root) runs the server tests (Gemini is replaced by a scripted fake, no key, no network, no cost) and a small mobile test for the action validator. These cover the tools, validation, actions, refusals, error mapping and the HTTP endpoint. They do **not** test Gemini's own behaviour: choosing tools and wording, or follow-up understanding, only happen with a real key.
+For a physical phone, copy `mobile/.env.example` to `mobile/.env` and configure your computer's LAN IP:
 
-### Known limitations
+```env
+EXPO_PUBLIC_API_URL=http://YOUR_COMPUTER_LAN_IP:4000
+```
 
-- Whether Gemini picks the right tool, follows the scope rules and words answers well depends on the model; the code constrains and checks it (tool validation, the name guard, fixed refusals) but cannot guarantee it. Numbers in free text are not machine-checked; the result cards show the verified figures.
-- Out-of-scope refusals normally come from the `decline_request` tool; if the model replies in plain text instead, that text is shown as is.
-- "Equal to N%" means the grade rounds to N. Results given to the model are capped at 25 students.
-- Chat history lives in memory only (cleared when the app restarts or on Clear).
-- Keyboard handling uses `KeyboardAvoidingView` (padding on iOS, height on Android); layout should be checked on a device.
-- The mobile action test needs Node 20.19+ / 22.12+ (it imports an ES module from the Expo package).
+Your phone and computer should be connected to the same Wi-Fi network.
+
+For an Android emulator, the configured default is `http://10.0.2.2:4000`.
+
+### 4. Run the application
+
+Start the backend in normal mode:
+
+```bash
+npm run server
+```
+
+Or start it in high-failure mode:
+
+```bash
+npm run start:high-failure
+```
+
+In another terminal, start the mobile app:
+
+```bash
+npm run mobile
+```
+
+Open it using Expo Go or an Android emulator.
+
+## Testing
+
+The project includes:
+- Backend unit and API tests.
+- Mobile logic tests.
+- Mocked Gemini tests.
+
+Use the test scripts defined in the respective `package.json` files. Live Gemini integration tests require a valid backend API key and may be subject to API rate limits.
+
+## Scope and Limitations
+
+- Uses one demonstration course with 45 seeded students.
+- Course and student data are stored in memory; no production database is connected.
+- Grade viewing is supported, but editing or publishing grades is not implemented.
+- Chat history is session-based and does not persist after an app restart.
+- Authentication and multi-professor access are outside the scope of this take-home.
+
+## Demo Walkthrough
+
+The demo covers the main assignment requirements:
+
+1. **Gradebook:** Navigate students, assessments, search and filters.
+2. **Overview and Student Details:** Inspect class statistics and an individual student's grades.
+3. **Bad Network (High-Failure Mode):** Restart the backend with `npm run start:high-failure`, trigger requests in the app to observe `503` error handling, automatic retries, and manual **Retry** recovery.
+4. **Ask the Class:** Demonstrate a data question, a contextual follow-up, an app action and an unsupported request.
+5. **Accessibility:** Increase the device font size and demonstrate that the interface remains usable.
+
