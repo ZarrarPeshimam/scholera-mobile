@@ -1,8 +1,8 @@
-# Scholera Mobile
+# Scholera Mobile 🎓
 
 A mobile-first course dashboard for professors, built with **React Native (Expo)** and **Node.js/Express**. It helps professors monitor class performance, inspect individual student grades, handle unreliable network conditions, and ask questions about their course through an AI-powered assistant.
 
-## Features
+## ✨ Features 
 
 ### Course Overview
 - Class statistics, average grades and grade distribution.
